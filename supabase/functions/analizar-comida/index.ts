@@ -9,8 +9,8 @@
 import Anthropic from "npm:@anthropic-ai/sdk@1.19.0";
 
 const client = new Anthropic(); // lee ANTHROPIC_API_KEY
-// Para gastar menos, puedes cambiarlo a "claude-sonnet-5-5".
-const MODEL = "claude-opus-5-5";
+// Para más precisión (y más costo), puedes cambiarlo a "claude-opus-5-5".
+const MODEL = "claude-sonnet-5-5";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",

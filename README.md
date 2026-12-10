@@ -25,7 +25,7 @@ La API key de Anthropic vive solo en una Edge Function de Supabase, nunca en la 
 2. Supabase → Edge Functions → Deploy a new function → Via Editor. Nombre: `analizar-comida`.
    Pega `supabase/functions/analizar-comida/index.ts` y despliega (deja "Verify JWT" activado).
 3. Supabase → Edge Functions → Secrets: agrega `ANTHROPIC_API_KEY` con tu key.
-Modelo: `claude-opus-5-5` (cámbialo en la constante `MODEL` si quieres gastar menos).
+Modelo: `claude-sonnet-5-5` (cámbialo a `claude-opus-5-5` en la constante `MODEL` si quieres más precisión).
 
 ## Desplegar (GitHub Pages)
 1. Sube esta carpeta a un repositorio de GitHub.
