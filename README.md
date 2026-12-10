@@ -1,0 +1,40 @@
+# Hábitos
+
+App personal (PWA) para hábitos diarios, rutina de gimnasio y tareas únicas. Español, móvil primero, modo oscuro.
+HTML + CSS + JavaScript sin framework ni compilación. Datos en el teléfono (IndexedDB, funciona offline) y copia privada en Supabase.
+
+## Correr en tu computadora
+```
+npx http-server -c-1 .
+```
+Abre http://localhost:8080. Si `js/config.js` está vacío, la app funciona solo local, sin cuenta.
+
+## Supabase (datos privados con login)
+1. Crea un proyecto gratis en supabase.com.
+2. En **SQL Editor** corre `supabase/schema.sql`.
+3. En **Project Settings → API** copia la Project URL y la publishable/anon key a `js/config.js`.
+   Nunca pongas ahí la `service_role`/secret key.
+4. Abre la app, toca **Crear cuenta**. Luego, en Supabase → Authentication → Sign In / Providers,
+   desactiva "Allow new users to sign up" para que nadie más se registre.
+
+Row Level Security hace que cada cuenta solo vea sus propios datos, aunque compartas el link.
+
+## Desplegar (GitHub Pages)
+1. Sube esta carpeta a un repositorio de GitHub.
+2. Settings → Pages → Deploy from a branch → `main` / root.
+3. Abre la URL `https://<usuario>.github.io/<repo>/` en el celular.
+   - iPhone (Safari): Compartir → Agregar a inicio.
+   - Android (Chrome): menú ⋮ → Instalar app.
+
+Al publicar cambios, sube `VERSION` en `sw.js` para que el teléfono los descargue.
+
+## Respaldar tus datos
+- Automático: cada cambio se sincroniza a Supabase cuando hay conexión.
+- Manual: **Más → Exportar todo (JSON)**. Para restaurar: **Más → Importar respaldo JSON**.
+- **Exportar a CSV** baja 3 archivos (hábitos, series, tareas) para Excel o Sheets.
+
+## Estructura
+- `js/store.js` almacenamiento por colecciones; `js/cloud.js` login y sincronización.
+- `js/habits.js`, `js/workout.js`, `js/tasks.js` un archivo por módulo. Para agregar uno nuevo
+  (fotos, finanzas…), crea `js/<modulo>.js` que registre sus colecciones, pantallas y acciones, e impórtalo en `js/app.js`.
+- IndexedDB ya tiene un almacén `files` reservado para las fotos de la Fase 2.

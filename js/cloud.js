@@ -1,0 +1,149 @@
+// Sesión y sincronización con Supabase.
+// Modelo: los datos viven en IndexedDB (rápido y offline) y cada colección se
+// copia entera a la tabla public.user_data (una fila por usuario y colección).
+// Row Level Security garantiza que cada usuario solo lee y escribe sus filas.
+
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+import { state, onSave, setFromRemote, collectionNames, resetLocal } from './store.js';
+
+export const cloudEnabled = Boolean(SUPABASE_URL && SUPABASE_KEY && window.supabase);
+let client = null;
+let user = null;
+let onRemoteChange = () => {};
+
+// Metadatos de sincronización por colección: { dirty, changedAt, remoteAt }
+const META_KEY = 'habitos-sync';
+const OWNER_KEY = 'habitos-owner';
+let meta = JSON.parse(localStorage.getItem(META_KEY) || '{}');
+const saveMeta = () => localStorage.setItem(META_KEY, JSON.stringify(meta));
+
+export function setRemoteChangeHandler(fn) { onRemoteChange = fn; }
+export function currentUser() { return user; }
+
+export async function initCloud() {
+  if (!cloudEnabled) return { user: null };
+  client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+    auth: { persistSession: true, autoRefreshToken: true, storageKey: 'habitos-auth' }
+  });
+  const { data } = await client.auth.getSession();
+  user = data.session ? data.session.user : null;
+
+  onSave(name => {
+    meta[name] = { ...(meta[name] || {}), dirty: true, changedAt: new Date().toISOString() };
+    saveMeta();
+    schedulePush();
+  });
+  window.addEventListener('online', () => { push(); pull(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') pull();
+    else push();
+  });
+  return { user };
+}
+
+// Si el usuario del teléfono cambia, no mezclamos datos de otra cuenta.
+export async function ensureOwner() {
+  if (!user) return;
+  const owner = localStorage.getItem(OWNER_KEY);
+  if (owner && owner !== user.id) {
+    await resetLocal();
+    meta = {};
+    saveMeta();
+  }
+  localStorage.setItem(OWNER_KEY, user.id);
+}
+
+export async function signIn(email, password) {
+  const { data, error } = await client.auth.signInWithPassword({ email, password });
+  if (error) throw error;
+  user = data.user;
+}
+
+export async function signUp(email, password) {
+  const { data, error } = await client.auth.signUp({ email, password });
+  if (error) throw error;
+  if (!data.session) return 'confirm';
+  user = data.user;
+  return 'ok';
+}
+
+export async function signOut() {
+  await push();
+  await client.auth.signOut();
+  user = null;
+  localStorage.removeItem(OWNER_KEY);
+  meta = {};
+  saveMeta();
+  await resetLocal();
+}
+
+let pushTimer = null;
+function schedulePush() {
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(push, 1500);
+}
+
+let pushing = false;
+export async function push() {
+  if (!client || !user || !navigator.onLine || pushing) return;
+  const dirty = collectionNames().filter(n => meta[n] && meta[n].dirty);
+  if (!dirty.length) return;
+  pushing = true;
+  try {
+    const now = new Date().toISOString();
+    const rows = dirty.map(n => ({ user_id: user.id, collection: n, data: state[n], updated_at: now }));
+    const { error } = await client.from('user_data').upsert(rows, { onConflict: 'user_id,collection' });
+    if (error) throw error;
+    for (const n of dirty) {
+      // Si cambió otra vez mientras subíamos, sigue sucio.
+      if (meta[n].changedAt <= now) meta[n].dirty = false;
+      meta[n].remoteAt = now;
+    }
+    saveMeta();
+    setStatus('ok');
+  } catch (e) {
+    console.warn('push', e);
+    setStatus('error');
+  } finally {
+    pushing = false;
+    if (collectionNames().some(n => meta[n] && meta[n].dirty)) schedulePush();
+  }
+}
+
+export async function pull() {
+  if (!client || !user || !navigator.onLine) return;
+  try {
+    const { data, error } = await client.from('user_data').select('collection,data,updated_at');
+    if (error) throw error;
+    let changed = false;
+    const seen = new Set();
+    for (const row of data) {
+      seen.add(row.collection);
+      const m = meta[row.collection] || {};
+      const remoteNewer = !m.remoteAt || row.updated_at > m.remoteAt;
+      if (!remoteNewer) continue;
+      // Conflicto (cambios aquí y allá): gana el más reciente.
+      if (m.dirty && m.changedAt > row.updated_at) continue;
+      await setFromRemote(row.collection, row.data);
+      meta[row.collection] = { dirty: false, remoteAt: row.updated_at };
+      changed = true;
+    }
+    // Colecciones que aún no existen en la nube: subir la versión local.
+    for (const n of collectionNames()) {
+      if (!seen.has(n)) meta[n] = { ...(meta[n] || {}), dirty: true, changedAt: new Date().toISOString() };
+    }
+    saveMeta();
+    setStatus('ok');
+    if (changed) onRemoteChange();
+    push();
+  } catch (e) {
+    console.warn('pull', e);
+    setStatus('error');
+  }
+}
+
+export let syncStatus = 'idle';
+function setStatus(s) {
+  syncStatus = s;
+  document.documentElement.dataset.sync = s;
+}
