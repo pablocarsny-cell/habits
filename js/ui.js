@@ -94,11 +94,20 @@ export function initDelegation() {
     const fn = actions[el.dataset.change];
     if (fn) fn(el.dataset, el, e);
   });
+  // Algunos Safari no informan qué botón envió el formulario (e.submitter):
+  // lo recordamos nosotros al tocarlo.
+  let lastSubmitter = null;
+  document.addEventListener('click', e => {
+    const b = e.target.closest('form button:not([type=button])');
+    if (b) lastSubmitter = b;
+  }, true);
   document.addEventListener('submit', e => {
     const el = e.target.closest('[data-submit]');
     if (!el) return;
     e.preventDefault();
+    const sub = e.submitter || (lastSubmitter && el.contains(lastSubmitter) ? lastSubmitter : null);
+    lastSubmitter = null;
     const fn = actions[el.dataset.submit];
-    if (fn) fn(el.dataset, el, e);
+    if (fn) fn(el.dataset, el, { submitter: sub, event: e });
   });
 }

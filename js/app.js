@@ -35,16 +35,18 @@ function moreScreen() {
 }
 
 function loginScreen(params) {
+  const up = params.mode === 'up';
   return `<div class="login">
     <h1>Hábitos</h1>
     <p class="muted">Tus datos son privados: solo tu cuenta puede verlos.</p>
-    <form data-submit="auth.in" class="sheet-form">
-      <input name="email" type="email" placeholder="Correo" autocomplete="email" required>
-      <input name="password" type="password" placeholder="Contraseña (mín. 6)" autocomplete="current-password" minlength="6" required>
+    <form data-submit="auth.in" data-mode="${up ? 'up' : 'in'}" class="sheet-form">
+      <h2>${up ? 'Crear cuenta' : 'Entrar'}</h2>
+      <input name="email" type="email" placeholder="Correo" autocomplete="email" value="${esc(params.email || '')}" required>
+      <input name="password" type="password" placeholder="Contraseña (mín. 6)" autocomplete="${up ? 'new-password' : 'current-password'}" minlength="6" required>
       ${params.error ? `<p class="error">${esc(params.error)}</p>` : ''}
-      <button class="primary block" name="mode" value="in">Entrar</button>
-      <button class="block" name="mode" value="up">Crear cuenta</button>
-    </form></div>`;
+      <button class="primary block">${up ? 'Crear cuenta' : 'Entrar'}</button>
+    </form>
+    <button class="link" data-action="auth.mode" data-mode="${up ? 'in' : 'up'}">${up ? 'Ya tengo cuenta: entrar' : '¿Primera vez? Crear cuenta'}</button></div>`;
 }
 
 registerScreens({
@@ -63,6 +65,17 @@ function csvExports() {
   const tasks = [['titulo', 'fecha_limite', 'avances', 'nota', 'completada']];
   for (const t of state.tasks) tasks.push([t.title, t.due || '', t.progress.map(p => p.date + (p.done ? ' ✓' : '')).join(' | '), t.note, t.completedDay || '']);
   return { habitos: habits, series: sets, tareas: tasks };
+}
+
+function authError(err) {
+  const m = (err && err.message) || String(err);
+  const map = {
+    'Invalid login credentials': 'Correo o contraseña incorrectos. Si aún no tienes cuenta, toca "¿Primera vez? Crear cuenta".',
+    'Email not confirmed': 'Tu correo no está confirmado. En Supabase → Authentication → Users, abre tu usuario y confírmalo (o bórralo y vuelve a crear la cuenta con "Confirm email" apagado).',
+    'User already registered': 'Ese correo ya tiene cuenta. Toca "Entrar".',
+    'Signups not allowed for this instance': 'Los registros nuevos están desactivados en Supabase.'
+  };
+  return map[m] || `Error: ${m}`;
 }
 
 registerActions({
@@ -85,12 +98,15 @@ registerActions({
       alert('No se pudo importar: ' + e.message);
     }
   },
-  'auth.in': async (d, form, e) => {
+  'auth.mode': d => go('login', { mode: d.mode }, { replace: true }),
+  'auth.in': async (d, form) => {
     const email = form.email.value.trim(), password = form.password.value;
+    const btn = form.querySelector('button');
+    btn.disabled = true;
     try {
-      if (e.submitter && e.submitter.value === 'up') {
+      if (d.mode === 'up') {
         const r = await signUp(email, password);
-        if (r === 'confirm') return go('login', { error: 'Revisa tu correo para confirmar la cuenta y luego entra.' }, { replace: true });
+        if (r === 'confirm') return go('login', { mode: 'in', email, error: 'Cuenta creada pero falta confirmar el correo (o ya existía). Revisa tu correo, o apaga "Confirm email" en Supabase, y toca Entrar.' }, { replace: true });
       } else {
         await signIn(email, password);
       }
@@ -98,7 +114,7 @@ registerActions({
       await pull();
       goTab('hoy');
     } catch (err) {
-      go('login', { error: err.message === 'Invalid login credentials' ? 'Correo o contraseña incorrectos.' : err.message }, { replace: true });
+      go('login', { mode: d.mode, email, error: authError(err) }, { replace: true });
     }
   },
   'auth.out': async () => {
