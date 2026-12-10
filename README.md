@@ -19,6 +19,14 @@ Abre http://localhost:8080. Si `js/config.js` está vacío, la app funciona solo
 
 Row Level Security hace que cada cuenta solo vea sus propios datos, aunque compartas el link.
 
+## Análisis de fotos con Claude (Fase 3)
+La API key de Anthropic vive solo en una Edge Function de Supabase, nunca en la app.
+1. Crea una API key en platform.claude.com (necesita saldo).
+2. Supabase → Edge Functions → Deploy a new function → Via Editor. Nombre: `analizar-comida`.
+   Pega `supabase/functions/analizar-comida/index.ts` y despliega (deja "Verify JWT" activado).
+3. Supabase → Edge Functions → Secrets: agrega `ANTHROPIC_API_KEY` con tu key.
+Modelo: `claude-opus-5-5` (cámbialo en la constante `MODEL` si quieres gastar menos).
+
 ## Desplegar (GitHub Pages)
 1. Sube esta carpeta a un repositorio de GitHub.
 2. Settings → Pages → Deploy from a branch → `main` / root.

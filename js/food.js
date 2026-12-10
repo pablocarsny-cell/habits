@@ -2,12 +2,13 @@
 // meals: [{ id, date, meal, note, file, uploaded, createdAt, analyses: [] }]
 //   meal: 'desayuno' | 'comida' | 'snack' | 'cena'
 //   file: nombre del archivo (en IndexedDB 'files' y en Supabase Storage <user_id>/<file>)
-//   analyses: reservado para la Fase 3 (análisis con Claude)
+//   analyses: [{ at, descripcion, preguntas, respuestas, resultado }]  (Fase 3, análisis con Claude)
+//   draft:    { descripcion, preguntas } mientras esperan respuestas
 
 import { state, save, registerCollections, uid, putFile, getFile, deleteFile } from './store.js';
-import { registerScreens, registerActions, refresh, go, openSheet, closeSheet, toast, onAfterRender } from './ui.js';
+import { registerScreens, registerActions, refresh, go, openSheet, closeSheet, rerenderSheet, toast, onAfterRender } from './ui.js';
 import { today, addDays, fmtLong, esc } from './util.js';
-import { canUseStorage, uploadFile, downloadFile, removeFile } from './cloud.js';
+import { canUseStorage, uploadFile, downloadFile, removeFile, callFunction, cloudEnabled } from './cloud.js';
 
 registerCollections({ meals: [] });
 
@@ -131,7 +132,7 @@ function galleryScreen(params) {
   const groups = MEALS.map(([v, l]) => {
     const items = list.filter(x => x.meal === v);
     return `<section><h2>${l}</h2><div class="photo-grid">
-      ${items.map(m => `<button class="photo" data-action="food.view" data-id="${m.id}"><img data-file="${esc(m.file)}" alt="">${m.note ? `<span class="cap">${esc(m.note)}</span>` : ''}</button>`).join('')}
+      ${items.map(m => `<button class="photo" data-action="food.view" data-id="${m.id}"><img data-file="${esc(m.file)}" alt="">${m.note || kcalLabel(m) ? `<span class="cap">${esc([kcalLabel(m), m.note].filter(Boolean).join(' · '))}</span>` : ''}</button>`).join('')}
       <label class="photo add"><span>＋</span><input type="file" accept="image/*" data-change="food.picked" data-meal="${v}" data-date="${date}" hidden></label>
     </div></section>`;
   }).join('');
@@ -154,9 +155,109 @@ function viewSheet(id) {
     <input name="note" value="${esc(m.note)}" placeholder="Nota (opcional)" autocomplete="off">
     <div class="row2">
       <button type="button" class="danger" data-action="food.delete" data-id="${m.id}">Eliminar</button>
-      <button class="primary">Guardar</button>
+      <button>Guardar cambios</button>
     </div>
-  </form>`;
+  </form>
+  ${analysisHTML(m)}`;
+}
+
+// ---------- análisis con Claude (Fase 3) ----------
+const busy = new Map();   // id -> 'preguntas' | 'estimar'
+const errors = new Map(); // id -> mensaje
+
+async function imageForAPI(m) {
+  let blob = await getFile(m.file);
+  if (!blob && canUseStorage()) blob = await downloadFile(m.file);
+  if (!blob) throw new Error('No encuentro la foto en este teléfono.');
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const scale = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * scale);
+    c.height = Math.round(img.naturalHeight * scale);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.85).split(',')[1];
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function runStep(id, paso) {
+  const m = state.meals.find(x => x.id === id);
+  if (!m || busy.has(id)) return;
+  busy.set(id, paso);
+  errors.delete(id);
+  rerenderSheet();
+  try {
+    const imagen = await imageForAPI(m);
+    const base = { paso, imagen, comida: mealLabel(m.meal), nota: m.note };
+    if (paso === 'preguntas') {
+      const r = await callFunction('analizar-comida', base);
+      if (!r.es_comida) {
+        errors.set(id, `No parece comida: ${r.descripcion}`);
+      } else if (!r.preguntas.length) {
+        m.draft = { descripcion: r.descripcion, preguntas: [] };
+        save('meals');
+        busy.delete(id);
+        return runStep(id, 'estimar');
+      } else {
+        m.draft = { descripcion: r.descripcion, preguntas: r.preguntas };
+        save('meals');
+      }
+    } else {
+      const d = m.draft || { descripcion: '', preguntas: [] };
+      const respuestas = d.respuestas || [];
+      const r = await callFunction('analizar-comida', { ...base, descripcion: d.descripcion, preguntas: d.preguntas, respuestas });
+      (m.analyses || (m.analyses = [])).push({ at: new Date().toISOString(), descripcion: d.descripcion, preguntas: d.preguntas, respuestas, resultado: r });
+      delete m.draft;
+      save('meals');
+    }
+  } catch (e) {
+    errors.set(id, e.message || String(e));
+  } finally {
+    busy.delete(id);
+    rerenderSheet();
+    refresh();
+  }
+}
+
+const rng = (r, u = '') => `${Math.round(r.min)}–${Math.round(r.max)}${u}`;
+export function kcalLabel(m) {
+  const a = m.analyses && m.analyses[m.analyses.length - 1];
+  return a ? rng(a.resultado.calorias, ' kcal') : '';
+}
+
+function analysisHTML(m) {
+  const id = m.id;
+  const err = errors.get(id) ? `<p class="error">${esc(errors.get(id))}</p>` : '';
+  if (busy.has(id)) {
+    return `<div class="analysis"><p class="muted">${busy.get(id) === 'preguntas' ? 'Mirando la foto…' : 'Calculando rangos…'}</p></div>`;
+  }
+  if (m.draft && m.draft.preguntas.length) {
+    return `<div class="analysis">
+      <p>${esc(m.draft.descripcion)}</p>
+      ${m.draft.preguntas.map((q, i) => `<label class="field">${esc(q)}<input class="answer" data-i="${i}" autocomplete="off" placeholder="Toca el micrófono del teclado para dictar"></label>`).join('')}
+      ${err}
+      <div class="row2"><button data-action="food.estimate" data-id="${id}" data-skip="1">Saltar</button><button class="primary" data-action="food.estimate" data-id="${id}">Calcular</button></div>
+    </div>`;
+  }
+  const list = m.analyses || [];
+  const a = list[list.length - 1];
+  if (a) {
+    const r = a.resultado;
+    return `<div class="analysis">
+      <p>${esc(r.descripcion)}</p>
+      <div class="kcal">${rng(r.calorias)} <small>kcal</small></div>
+      <div class="macros"><span>Proteína<b>${rng(r.proteina_g, ' g')}</b></span><span>Carbos<b>${rng(r.carbohidratos_g, ' g')}</b></span><span>Grasa<b>${rng(r.grasa_g, ' g')}</b></span></div>
+      <p class="muted small">Confianza ${esc(r.confianza)}. ${esc(r.notas)}</p>
+      <p class="warn small">Es una estimación por foto: las grasas (aceite, salsas, aderezos) suelen subestimarse.</p>
+      ${err}
+      <button class="block" data-action="food.analyze" data-id="${id}">Pedir otra opinión${list.length > 1 ? ` (${list.length} hasta ahora)` : ''}</button>
+    </div>`;
+  }
+  if (!cloudEnabled) return '';
+  return `<div class="analysis">${err}<button class="block" data-action="food.analyze" data-id="${id}">Analizar con Claude</button></div>`;
 }
 
 registerScreens({ comidas: { tab: 'hoy', render: galleryScreen } });
@@ -187,10 +288,16 @@ registerActions({
     });
     pending = null;
     save('meals');
-    closeSheet();
-    toast('Foto guardada');
     refresh();
     syncPhotos();
+    if (cloudEnabled && navigator.onLine) {
+      openSheet(() => viewSheet(id));
+      fillImages();
+      runStep(id, 'preguntas');
+    } else {
+      closeSheet();
+      toast('Foto guardada');
+    }
   },
   'food.gallery': d => go('comidas', { date: d.date }, { replace: document.body.dataset.screen === 'comidas' }),
   'food.view': d => { openSheet(() => viewSheet(d.id)); fillImages(); },
@@ -201,6 +308,14 @@ registerActions({
     save('meals');
     closeSheet();
     refresh();
+  },
+  'food.analyze': d => runStep(d.id, 'preguntas'),
+  'food.estimate': d => {
+    const m = state.meals.find(x => x.id === d.id);
+    if (!m.draft) return;
+    m.draft.respuestas = d.skip ? [] : [...document.querySelectorAll('#sheet .answer')].map(i => i.value.trim());
+    save('meals');
+    runStep(d.id, 'estimar');
   },
   'food.delete': async d => {
     if (!confirm('¿Eliminar esta foto?')) return;

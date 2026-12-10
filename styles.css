@@ -213,3 +213,14 @@ body:has(.timer:not([hidden])) .fab { bottom: calc(var(--tabs-h) + env(safe-area
 img.missing { opacity: .2; }
 .preview { width: 100%; max-height: 45vh; object-fit: contain; border-radius: 12px; background: #000; display: block; }
 button.link.inline { min-height: 0; padding: 0 0 0 8px; font-size: 13px; text-transform: none; letter-spacing: 0; }
+
+/* Análisis de comida */
+.analysis { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
+.analysis p { margin: 6px 0; }
+.kcal { font-size: 34px; font-weight: 800; margin: 6px 0; }
+.kcal small { font-size: 16px; color: var(--muted); font-weight: 400; }
+.macros { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0; }
+.macros span { background: var(--card2); border-radius: 10px; padding: 8px; font-size: 12px; color: var(--muted); }
+.macros b { display: block; color: var(--text); font-size: 16px; }
+.warn { color: var(--warn); }
+.sheet { overflow-y: auto; }

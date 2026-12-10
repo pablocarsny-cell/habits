@@ -58,11 +58,14 @@ export function openSheet(renderFn) {
   const dlg = document.getElementById('sheet');
   document.getElementById('sheet-body').innerHTML = renderFn();
   if (!dlg.open) dlg.showModal();
+  afterRender.forEach(f => f());
   const f = dlg.querySelector('[autofocus]');
   if (f) f.focus();
 }
 export function rerenderSheet() {
-  if (sheetRender) document.getElementById('sheet-body').innerHTML = sheetRender();
+  if (!sheetRender) return;
+  document.getElementById('sheet-body').innerHTML = sheetRender();
+  afterRender.forEach(f => f());
 }
 export function closeSheet() {
   sheetRender = null;

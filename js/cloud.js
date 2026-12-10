@@ -160,6 +160,20 @@ export async function removeFile(name) {
   if (error) throw error;
 }
 
+// ---------- funciones en el servidor (Edge Functions) ----------
+export async function callFunction(name, body) {
+  if (!client || !user) throw new Error('Inicia sesión para usar el análisis.');
+  if (!navigator.onLine) throw new Error('Sin conexión. Inténtalo cuando tengas internet.');
+  const { data, error } = await client.functions.invoke(name, { body });
+  if (error) {
+    let msg = error.message;
+    try { const j = await error.context.json(); if (j && j.error) msg = j.error; } catch { /* sin cuerpo */ }
+    if (/not found|404/i.test(msg)) msg = 'La función de análisis aún no está instalada en Supabase.';
+    throw new Error(msg);
+  }
+  return data;
+}
+
 export let syncStatus = 'idle';
 function setStatus(s) {
   syncStatus = s;
