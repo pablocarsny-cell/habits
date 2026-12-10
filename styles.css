@@ -196,3 +196,20 @@ body[data-screen=login] #tabs, body[data-screen=login] .fab { display: none; }
 [data-sync=error] .sync-label::after { content: 'sin sincronizar (se reintentará)'; color: var(--warn); }
 [data-sync=ok] .sync-label::after { content: 'sincronizado'; }
 body:has(.timer:not([hidden])) .fab { bottom: calc(var(--tabs-h) + env(safe-area-inset-bottom) + 92px); }
+
+/* Fotos de comida */
+.meal-slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.meal-slot { position: relative; aspect-ratio: 1; background: var(--card); border: 1px dashed var(--muted); border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; cursor: pointer; }
+.meal-slot.has { border-style: solid; border-color: var(--accent); }
+.meal-slot .cam { font-size: 26px; }
+.meal-slot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.meal-slot .ml { position: relative; font-size: 12px; margin-top: 4px; }
+.meal-slot.has .ml { position: absolute; bottom: 0; left: 0; right: 0; margin: 0; padding: 3px 0; text-align: center; background: rgba(0,0,0,.65); }
+.photo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.photo { position: relative; aspect-ratio: 1; padding: 0; overflow: hidden; border-radius: 12px; background: var(--card); min-height: 0; }
+.photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.photo .cap { position: absolute; left: 0; right: 0; bottom: 0; font-size: 11px; padding: 3px 5px; background: rgba(0,0,0,.65); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.photo.add { border: 1px dashed var(--muted); display: flex; align-items: center; justify-content: center; font-size: 28px; color: var(--muted); cursor: pointer; }
+img.missing { opacity: .2; }
+.preview { width: 100%; max-height: 45vh; object-fit: contain; border-radius: 12px; background: #000; display: block; }
+button.link.inline { min-height: 0; padding: 0 0 0 8px; font-size: 13px; text-transform: none; letter-spacing: 0; }

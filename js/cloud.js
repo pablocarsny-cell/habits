@@ -142,6 +142,24 @@ export async function pull() {
   }
 }
 
+// ---------- archivos (Supabase Storage, bucket privado 'fotos') ----------
+// Ruta: <user_id>/<nombre>. Las políticas solo dejan leer/escribir la carpeta propia.
+const BUCKET = 'fotos';
+export function canUseStorage() { return Boolean(client && user && navigator.onLine); }
+export async function uploadFile(name, blob) {
+  const { error } = await client.storage.from(BUCKET).upload(`${user.id}/${name}`, blob, { contentType: blob.type || 'image/jpeg', upsert: true });
+  if (error) throw error;
+}
+export async function downloadFile(name) {
+  const { data, error } = await client.storage.from(BUCKET).download(`${user.id}/${name}`);
+  if (error) throw error;
+  return data;
+}
+export async function removeFile(name) {
+  const { error } = await client.storage.from(BUCKET).remove([`${user.id}/${name}`]);
+  if (error) throw error;
+}
+
 export let syncStatus = 'idle';
 function setStatus(s) {
   syncStatus = s;

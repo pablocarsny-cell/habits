@@ -8,12 +8,13 @@ import { today, download, toCSV, esc } from './util.js';
 import { habitsSection } from './habits.js';
 import { todayCard } from './workout.js';
 import { overdueSection, todayTasksSection } from './tasks.js';
+import { foodSection, syncPhotos } from './food.js';
 import { cloudEnabled, initCloud, ensureOwner, pull, push, signIn, signUp, signOut, currentUser, setRemoteChangeHandler } from './cloud.js';
 
 function homeScreen(params) {
   const date = params.date || today();
   if (date !== today()) return habitsSection(date);
-  return overdueSection() + habitsSection(date) + todayCard() + todayTasksSection();
+  return overdueSection() + habitsSection(date) + foodSection() + todayCard() + todayTasksSection();
 }
 
 function moreScreen() {
@@ -24,6 +25,7 @@ function moreScreen() {
       <button data-action="nav.go" data-to="rutina">Rutina<small>ejercicios por día, series, descansos</small></button>
       <button data-action="nav.go" data-to="ejercicios">Ejercicios<small>biblioteca e historial</small></button>
       <button data-action="nav.go" data-to="tareas-archivo">Tareas completadas</button>
+      <button data-action="nav.go" data-to="comidas">Fotos de comida<small>galería por día</small></button>
     </section>
     <section><h2>Respaldo</h2>
       <button class="block" data-action="data.json">Exportar todo (JSON)</button>
@@ -112,6 +114,7 @@ registerActions({
       }
       await ensureOwner();
       await pull();
+      syncPhotos();
       goTab('hoy');
     } catch (err) {
       go('login', { mode: d.mode, email, error: authError(err) }, { replace: true });
@@ -133,7 +136,7 @@ async function boot() {
   if (cloudEnabled && !user) {
     goTab('login');
   } else {
-    if (user) { await ensureOwner(); pull(); }
+    if (user) { await ensureOwner(); pull().then(syncPhotos); }
     goTab('hoy');
   }
   // Al volver a la app al día siguiente, "Hoy" debe ser hoy.

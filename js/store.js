@@ -91,7 +91,14 @@ export async function resetLocal() {
     state[name] = makeDefault(name);
     await putRaw(name);
   }
+  await clearFiles();
 }
+
+// Archivos binarios (fotos) en el almacén 'files'.
+export function putFile(id, blob) { return tx('files', 'readwrite', s => s.put(blob, id)); }
+export function getFile(id) { return tx('files', 'readonly', s => s.get(id)); }
+export function deleteFile(id) { return tx('files', 'readwrite', s => s.delete(id)); }
+function clearFiles() { return tx('files', 'readwrite', s => s.clear()); }
 
 export function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);

@@ -11,7 +11,7 @@ Abre http://localhost:8080. Si `js/config.js` está vacío, la app funciona solo
 
 ## Supabase (datos privados con login)
 1. Crea un proyecto gratis en supabase.com.
-2. En **SQL Editor** corre `supabase/schema.sql`.
+2. En **SQL Editor** corre `supabase/schema.sql` (datos) y `supabase/storage.sql` (fotos).
 3. En **Project Settings → API** copia la Project URL y la publishable/anon key a `js/config.js`.
    Nunca pongas ahí la `service_role`/secret key.
 4. Abre la app, toca **Crear cuenta**. Luego, en Supabase → Authentication → Sign In / Providers,
@@ -31,10 +31,11 @@ Al publicar cambios, sube `VERSION` en `sw.js` para que el teléfono los descarg
 ## Respaldar tus datos
 - Automático: cada cambio se sincroniza a Supabase cuando hay conexión.
 - Manual: **Más → Exportar todo (JSON)**. Para restaurar: **Más → Importar respaldo JSON**.
+- Las fotos de comida viven en el bucket privado `fotos` de Supabase Storage; el JSON guarda sus datos (fecha, comida, nota) pero no las imágenes.
 - **Exportar a CSV** baja 3 archivos (hábitos, series, tareas) para Excel o Sheets.
 
 ## Estructura
 - `js/store.js` almacenamiento por colecciones; `js/cloud.js` login y sincronización.
 - `js/habits.js`, `js/workout.js`, `js/tasks.js` un archivo por módulo. Para agregar uno nuevo
   (fotos, finanzas…), crea `js/<modulo>.js` que registre sus colecciones, pantallas y acciones, e impórtalo en `js/app.js`.
-- IndexedDB ya tiene un almacén `files` reservado para las fotos de la Fase 2.
+- `js/food.js` fotos de comida: se reducen a 1600 px, se guardan en IndexedDB (`files`) y se suben a Storage. Cada foto tiene `analyses: []` reservado para la Fase 3.
