@@ -23,7 +23,7 @@ function moreScreen() {
   return `<div class="topbar"><button class="icon" data-action="nav.back" aria-label="Volver">‹</button><h1>Ajustes</h1></div>
     <section class="menu">
       <button data-action="nav.go" data-to="habitos-editar">Hábitos<small>agregar, renombrar, archivar, ordenar</small></button>
-      <button data-action="nav.go" data-to="rutina">Rutina<small>ejercicios por día, series, descansos</small></button>
+      <button data-action="nav.go" data-to="rutinas">Rutinas<small>rutinas guardadas, ciclo, descanso, otras actividades</small></button>
       <button data-action="nav.go" data-to="ejercicios">Ejercicios<small>biblioteca e historial</small></button>
       <button data-action="nav.go" data-to="tareas-archivo">Tareas completadas</button>
       <button data-action="nav.go" data-to="metas">Metas de comida<small>calorías y macros al día</small></button>

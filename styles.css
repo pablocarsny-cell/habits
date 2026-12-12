@@ -273,3 +273,10 @@ b.low { color: var(--warn); }
 .photo .txt { position: absolute; inset: 0; padding: 6px 7px 20px; font-size: 12px; line-height: 1.3; overflow: hidden; color: var(--text, #eee); }
 .photo.add[data-action] { font-size: 24px; }
 .small-link { display: block; margin: 10px auto 0; font-size: 14px; }
+.acts { margin-top: 14px; }
+.acts .chips { justify-content: flex-start; }
+.acts p { margin: 0 0 6px; }
+.edit-row .num { width: 26px; text-align: center; color: var(--muted); font-weight: 700; }
+.edit-row span.grow { padding: 8px 0; }
+.wk-title { text-transform: none; }
+.empty .link { display: block; margin: 8px auto 0; }

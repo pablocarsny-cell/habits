@@ -1,6 +1,6 @@
 // Módulo A: hábitos diarios.
 // habits:    [{ id, name, order, archived, createdAt }]
-// habitLogs: { 'YYYY-MM-DD': { [habitId]: 'manual' | 'whoop' } }   ('whoop' = marcado automático, Fase 4)
+// habitLogs: { 'YYYY-MM-DD': { [habitId]: 'manual' | 'whoop' | 'entreno' } }   (whoop/entreno = marcado automático)
 
 import { state, save, registerCollections, uid } from './store.js';
 import { registerScreens, registerActions, refresh, go, back } from './ui.js';
@@ -48,9 +48,10 @@ export function habitsSection(date) {
     </div>`;
   const rows = list.map(h => {
     const done = isDone(h.id, date);
-    const auto = done && state.habitLogs[date][h.id] === 'whoop';
+    const src = done && state.habitLogs[date][h.id];
+    const auto = src === 'whoop' ? 'marcado por Whoop' : src === 'entreno' ? 'marcado por tu entreno' : '';
     return `<button class="check-row ${done ? 'done' : ''}" data-action="habits.toggle" data-id="${h.id}" data-date="${date}">
-      <span class="box">${done ? '✓' : ''}</span><span class="label">${esc(h.name)}${auto ? '<small>marcado por Whoop</small>' : ''}</span></button>`;
+      <span class="box">${done ? '✓' : ''}</span><span class="label">${esc(h.name)}${auto ? `<small>${auto}</small>` : ''}</span></button>`;
   }).join('');
   const doneCount = list.filter(h => isDone(h.id, date)).length;
   return `${nav}${dayExtras.map(f => f(date)).join('')}

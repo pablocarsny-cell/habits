@@ -1,13 +1,19 @@
 // Módulo B: entrenamiento.
 // exercises: [{ id, name, archived }]
-// routine:   { days: { '0'..'6': { name, warmup, items: [{ id, exerciseId, sets, repMin, repMax, rest, note }] } } }  (0 = domingo)
-// sessions:  [{ id, date, day, startedAt, endedAt }]
+// routine:   formato anterior por día de la semana (solo se lee una vez para migrar a training)
+// training:  { routines: [{ id, name, warmup, items: [{ id, exerciseId, sets, repMin, repMax, rest, note }] }],
+//              cycle: [routineId...],      // orden del ciclo; toca la siguiente a la última que hiciste
+//              restDays: [0],              // días de descanso (0 = domingo); igual puedes entrenar
+//              legacy: { day: routineId },  // sesiones viejas guardadas por día de la semana
+//              activities: ['Pádel', ...], log: [{ id, date, name }],  // actividades sueltas
+//              habitId }                   // hábito que se marca solo (null = automático, '' = ninguno)
+// sessions:  [{ id, date, routineId, day?, startedAt, endedAt }]
 // sets:      [{ id, sessionId, exerciseId, date, n, weight, reps, at }]   (peso en libras)
 
 import { state, save, registerCollections, uid } from './store.js';
-import { registerScreens, registerActions, refresh, go, render, toast, onAfterRender } from './ui.js';
+import { registerScreens, registerActions, refresh, go, back, render, toast, onAfterRender, openSheet, closeSheet } from './ui.js';
 import { today, dow, DAYS_LETTER, DAYS_LONG, fmtShort, esc, fmtSecs } from './util.js';
-import { weekExtras } from './habits.js';
+import { weekExtras, activeHabits } from './habits.js';
 
 const WEIGHT_STEP = 5;
 
@@ -51,14 +57,97 @@ function seedRoutine() {
   return { days: { 1: make('push'), 2: make('pull'), 3: make('legs'), 4: make('push'), 5: make('pull'), 6: make('legs'), 0: { name: 'Descanso', warmup: '', items: [] } } };
 }
 
-registerCollections({ exercises: seedExercises, routine: seedRoutine, sessions: [], sets: [] });
+registerCollections({ exercises: seedExercises, routine: seedRoutine, training: {}, sessions: [], sets: [] });
+
+// ---------- rutinas, ciclo y actividades ----------
+const DEFAULT_ACTS = ['Pádel', 'Golf', 'Correr', 'Caminar'];
+function T() {
+  const t = state.training;
+  if (t.routines) return t;
+  // Migración: convierte la rutina por día de la semana en rutinas guardadas + ciclo.
+  const routines = [], cycle = [], restDays = [], legacy = {}, keys = [];
+  const days = (state.routine && state.routine.days) || {};
+  for (const d of [1, 2, 3, 4, 5, 6, 0]) {
+    const p = days[d];
+    if (!p || !p.items || !p.items.length) { restDays.push(d); continue; }
+    const key = p.name + '|' + p.items.map(i => i.exerciseId).join(',');
+    let i = keys.indexOf(key);
+    if (i === -1) {
+      keys.push(key);
+      routines.push({ id: uid(), name: p.name || DAYS_LONG[d], warmup: p.warmup || '', items: p.items.map(x => ({ ...x })) });
+      i = routines.length - 1;
+      cycle.push(routines[i].id);
+    }
+    legacy[d] = routines[i].id;
+  }
+  Object.assign(t, { routines, cycle, restDays, legacy, activities: DEFAULT_ACTS.slice(), log: [], habitId: null });
+  save('training');
+  return t;
+}
+const routineById = id => T().routines.find(r => r.id === id);
+const REST = { name: 'Descanso', warmup: '', items: [] };
+const dayPlan = rid => routineById(rid) || REST;
+const sessRid = s => s.routineId || (T().legacy || {})[s.day];
+const hasSets = s => state.sets.some(x => x.sessionId === s.id);
+const byTime = (a, b) => (a.date + (a.startedAt || '')).localeCompare(b.date + (b.startedAt || ''));
+
+// La siguiente rutina del ciclo según lo último que entrenaste antes de "before".
+// Si faltas un día no se salta nada: sigue donde te quedaste.
+function nextInCycle(before) {
+  const t = T();
+  if (!t.cycle.length) return null;
+  const past = state.sessions.filter(s => s.date < before && t.cycle.includes(sessRid(s)) && hasSets(s)).sort(byTime);
+  const last = past[past.length - 1];
+  return last ? t.cycle[(t.cycle.indexOf(sessRid(last)) + 1) % t.cycle.length] : t.cycle[0];
+}
+// Qué toca hoy: lo que ya empezaste hoy, o la siguiente del ciclo. rest = día de descanso.
+export function todayPlan() {
+  const d = today();
+  const done = state.sessions.filter(s => s.date === d && hasSets(s)).sort(byTime);
+  if (done.length) return { rid: sessRid(done[done.length - 1]), rest: false };
+  const rid = nextInCycle(d);
+  return { rid, rest: !rid || T().restDays.includes(dow(d)) };
+}
+
+// Hábito de ejercicio que se marca solo al registrar una serie o una actividad.
+function exHabitId() {
+  const t = T();
+  const list = activeHabits();
+  if (t.habitId === '') return null;
+  if (t.habitId && list.some(h => h.id === t.habitId)) return t.habitId;
+  const h = list.find(x => /ejercicio|entren|gym|gimnasio/i.test(x.name));
+  return h ? h.id : null;
+}
+function syncExHabit(date) {
+  const hid = exHabitId();
+  if (!hid) return;
+  const active = state.sessions.some(s => s.date === date && hasSets(s)) || T().log.some(x => x.date === date);
+  const logs = state.habitLogs[date] || {};
+  if (active && !logs[hid]) {
+    state.habitLogs[date] = { ...logs, [hid]: 'entreno' };
+    save('habitLogs');
+  } else if (!active && logs[hid] === 'entreno') {
+    delete logs[hid];
+    if (!Object.keys(logs).length) delete state.habitLogs[date];
+    save('habitLogs');
+  }
+}
+
+function activitiesHTML() {
+  const t = T(), d = today();
+  if (!t.activities.length) return '';
+  const done = t.log.filter(x => x.date === d);
+  return `<div class="acts"><p class="muted small">¿Otra actividad hoy?</p><div class="chips wrap">${t.activities.map(a => {
+    const on = done.some(x => x.name === a);
+    return `<button class="chip ${on ? 'on' : ''}" data-action="act.toggle" data-name="${esc(a)}">${on ? '✓ ' : ''}${esc(a)}</button>`;
+  }).join('')}</div></div>`;
+}
 
 // ---------- consultas ----------
 const exName = id => (state.exercises.find(e => e.id === id) || { name: '¿?' }).name;
-const dayPlan = d => state.routine.days[d] || { name: 'Descanso', warmup: '', items: [] };
 
-function sessionFor(date, day) {
-  return state.sessions.find(s => s.date === date && s.day === day);
+function sessionFor(date, rid) {
+  return state.sessions.find(s => s.date === date && sessRid(s) === rid);
 }
 function setsOf(sessionId, exerciseId) {
   return state.sets.filter(s => s.sessionId === sessionId && s.exerciseId === exerciseId).sort((a, b) => a.n - b.n);
@@ -85,17 +174,17 @@ function suggestion(item, excludeSessionId) {
 const fmtSets = sets => sets.map(s => `${s.weight}×${s.reps}`).join(' · ');
 
 // ---------- estado de la pantalla Entrenar ----------
-const ws = { date: null, day: null, step: 0, draft: null };
+const ws = { date: null, rid: null, rest: false, step: 0, draft: null };
 function steps(plan) {
   return (plan.warmup ? [{ warmup: true }] : []).concat(plan.items);
 }
-function resetWorkout(day) {
+function resetWorkout(rid) {
   ws.date = today();
-  ws.day = day;
+  ws.rid = rid;
   ws.draft = null;
-  const plan = dayPlan(day);
+  const plan = dayPlan(rid);
   const st = steps(plan);
-  const sess = sessionFor(ws.date, day);
+  const sess = sessionFor(ws.date, rid);
   ws.step = 0;
   if (sess) {
     // Retomar en el primer ejercicio sin terminar.
@@ -117,15 +206,29 @@ function prefill(item, sess) {
 }
 
 function workoutScreen() {
-  if (ws.date !== today() || ws.day === null) resetWorkout(dow(today()));
-  const plan = dayPlan(ws.day);
+  if (ws.date !== today()) {
+    const tp = todayPlan();
+    ws.rest = tp.rest;
+    resetWorkout(tp.rid);
+  }
+  const extras = headerExtras.map(f => f()).join('');
+  if (!T().routines.length) {
+    return `${extras}<div class="empty"><h1>Sin rutinas</h1><p class="muted">Crea una en ⚙ → Rutinas.</p></div>${activitiesHTML()}`;
+  }
+  if (ws.rest) {
+    const nxt = routineById(ws.rid);
+    return `${extras}<div class="empty"><h1>Hoy toca descanso</h1>
+      ${nxt ? `<p class="muted">Lo siguiente en tu ciclo es <b>${esc(nxt.name)}</b>.</p><button class="primary" data-action="wk.train">Entrenar de todas formas</button>` : ''}
+      <button class="link" data-action="wk.pick">Elegir otra rutina</button></div>${activitiesHTML()}`;
+  }
+  const plan = dayPlan(ws.rid);
   const st = steps(plan);
-  const sess = sessionFor(ws.date, ws.day);
-  const chips = [1, 2, 3, 4, 5, 6, 0].map(d => `<button class="chip ${d === ws.day ? 'on' : ''}" data-action="wk.day" data-day="${d}">${DAYS_LETTER[d]}</button>`).join('');
-  const header = `${headerExtras.map(f => f()).join('')}<div class="chips center">${chips}</div><p class="eyebrow">${esc(DAYS_LONG[ws.day])} · ${esc(plan.name)}</p>`;
+  const sess = sessionFor(ws.date, ws.rid);
+  const isNext = ws.rid === todayPlan().rid;
+  const header = `${extras}<p class="eyebrow wk-title">${isNext ? 'Toca hoy' : 'Elegiste'} · ${esc(plan.name)} <button class="link inline" data-action="wk.pick">cambiar</button></p>`;
 
   if (!plan.items.length) {
-    return `${header}<div class="empty"><h1>Hoy toca descanso</h1><p class="muted">Si quieres entrenar otro día de la rutina, elígelo arriba.</p></div>`;
+    return `${header}<div class="empty"><h1>Rutina vacía</h1><p class="muted">Agrégale ejercicios en ⚙ → Rutinas.</p></div>${activitiesHTML()}`;
   }
   ws.step = Math.min(ws.step, st.length - 1);
   const it = st[ws.step];
@@ -142,7 +245,7 @@ function workoutScreen() {
   if (it.warmup) {
     return `${header}${dots}
       <div class="card"><p class="eyebrow">Paso 1 · Calentamiento</p><h1>Calentamiento</h1><p class="big-note">${esc(plan.warmup)}</p>
-      <button class="primary block" data-action="wk.step" data-dir="1">Listo, empezar</button></div>`;
+      <button class="primary block" data-action="wk.step" data-dir="1">Listo, empezar</button></div>${activitiesHTML()}`;
   }
 
   const done = sess ? setsOf(sess.id, it.exerciseId) : [];
@@ -178,7 +281,14 @@ function workoutScreen() {
       <div class="sets">${rows}</div>
       <button class="link" data-action="wk.history" data-id="${it.exerciseId}">Ver historial</button>
     </div>
-    ${nav}`;
+    ${nav}${ws.step === st.length - 1 ? activitiesHTML() : ''}`;
+}
+
+function pickSheet() {
+  const t = T();
+  const next = todayPlan().rid;
+  const order = [...t.cycle.map(routineById).filter(Boolean), ...t.routines.filter(r => !t.cycle.includes(r.id))];
+  return `<div class="sheet-form"><h2>¿Qué rutina hoy?</h2><div class="menu">${order.map(r => `<button data-action="wk.choose" data-rid="${r.id}">${esc(r.name)}<small>${r.id === next ? 'siguiente en el ciclo · ' : t.cycle.includes(r.id) ? '' : 'fuera del ciclo · '}${r.items.length} ejercicios</small></button>`).join('')}</div></div>`;
 }
 
 // ---------- cronómetro de descanso (calculado con la hora de fin) ----------
@@ -277,39 +387,73 @@ function exerciseOptions(selected) {
   return state.exercises.filter(e => !e.archived || e.id === selected).slice().sort((a, b) => a.name.localeCompare(b.name, 'es'))
     .map(e => `<option value="${e.id}" ${e.id === selected ? 'selected' : ''}>${esc(e.name)}</option>`).join('');
 }
+function planScreen() {
+  const t = T();
+  const name = id => (routineById(id) || { name: '¿?' }).name;
+  const cyc = t.cycle.map((id, i) => `<div class="edit-row"><span class="num">${i + 1}</span><span class="grow">${esc(name(id))}</span>
+      <button class="icon small" data-action="pl.move" data-i="${i}" data-dir="-1" ${i === 0 ? 'disabled' : ''} aria-label="Subir">↑</button>
+      <button class="icon small" data-action="pl.move" data-i="${i}" data-dir="1" ${i === t.cycle.length - 1 ? 'disabled' : ''} aria-label="Bajar">↓</button>
+      <button class="icon small" data-action="pl.out" data-i="${i}" aria-label="Quitar del ciclo">✕</button></div>`).join('');
+  const notIn = t.routines.filter(r => !t.cycle.includes(r.id));
+  const rest = [1, 2, 3, 4, 5, 6, 0].map(d => `<button class="chip ${t.restDays.includes(d) ? 'on' : ''}" data-action="pl.rest" data-day="${d}">${DAYS_LETTER[d]}</button>`).join('');
+  const hid = exHabitId();
+  return `<div class="topbar"><button class="icon" data-action="nav.back" aria-label="Volver">‹</button><h1>Rutinas</h1></div>
+    <section><h2>Ciclo</h2>
+      <p class="muted small">Cada día toca la siguiente del ciclo. Si faltas un día no se salta: sigue donde te quedaste.</p>
+      ${cyc || '<p class="muted">El ciclo está vacío.</p>'}
+      ${notIn.length ? `<form class="add-row" data-submit="pl.in"><select name="rid" class="grow">${notIn.map(r => `<option value="${r.id}">${esc(r.name)}</option>`).join('')}</select><button class="primary">Agregar</button></form>` : ''}
+    </section>
+    <section><h2>Días de descanso</h2><div class="chips center">${rest}</div>
+      <p class="muted small">Ese día no toca rutina, pero puedes entrenar igual.</p></section>
+    <section><h2>Rutinas guardadas</h2><div class="menu">
+      ${t.routines.map(r => `<button data-action="pl.edit" data-id="${r.id}">${esc(r.name)}<small>${r.items.length} ejercicios${t.cycle.includes(r.id) ? '' : ' · fuera del ciclo'}</small></button>`).join('')}</div>
+      <form class="add-row" data-submit="pl.new"><input name="name" placeholder="Nueva rutina (ej. Full body)" autocomplete="off"><button class="primary">Crear</button></form>
+      <button class="link" data-action="nav.go" data-to="ejercicios">Biblioteca de ejercicios</button>
+    </section>
+    <section><h2>Otras actividades</h2>
+      <p class="muted small">Aparecen en Hoy y en Entreno. Al marcarlas cuenta como ejercicio del día.</p>
+      ${t.activities.map((a, i) => `<div class="edit-row"><span class="grow">${esc(a)}</span><button class="icon small" data-action="act.remove" data-i="${i}" aria-label="Quitar">✕</button></div>`).join('')}
+      <form class="add-row" data-submit="act.add"><input name="name" placeholder="Nueva actividad (ej. Natación)" autocomplete="off"><button class="primary">Agregar</button></form>
+    </section>
+    <section><h2>Hábito que se marca solo</h2>
+      <select data-change="pl.habit"><option value="">Ninguno</option>${activeHabits().map(h => `<option value="${h.id}" ${h.id === hid ? 'selected' : ''}>${esc(h.name)}</option>`).join('')}</select>
+      <p class="muted small">Se marca cuando registras una serie o una actividad.</p></section>`;
+}
+
 function routineScreen(params) {
-  const day = params.day ?? 1;
-  const plan = dayPlan(day);
-  const chips = [1, 2, 3, 4, 5, 6, 0].map(d => `<button class="chip ${d === day ? 'on' : ''}" data-action="rt.day" data-day="${d}">${DAYS_LETTER[d]}</button>`).join('');
-  const items = plan.items.map((it, i) => `
+  const r = routineById(params.id);
+  if (!r) return `<div class="topbar"><button class="icon" data-action="nav.back" aria-label="Volver">‹</button><h1>Rutina</h1></div><p class="muted">Esta rutina ya no existe.</p>`;
+  const rid = r.id;
+  const items = r.items.map((it, i) => `
     <div class="card item">
       <div class="edit-row">
-        <select class="grow" data-change="rt.field" data-day="${day}" data-id="${it.id}" data-f="exerciseId">${exerciseOptions(it.exerciseId)}</select>
-        <button class="icon small" data-action="rt.move" data-day="${day}" data-id="${it.id}" data-dir="-1" ${i === 0 ? 'disabled' : ''} aria-label="Subir">↑</button>
-        <button class="icon small" data-action="rt.move" data-day="${day}" data-id="${it.id}" data-dir="1" ${i === plan.items.length - 1 ? 'disabled' : ''} aria-label="Bajar">↓</button>
-        <button class="icon small" data-action="rt.remove" data-day="${day}" data-id="${it.id}" aria-label="Quitar">✕</button>
+        <select class="grow" data-change="rt.field" data-rid="${rid}" data-id="${it.id}" data-f="exerciseId">${exerciseOptions(it.exerciseId)}</select>
+        <button class="icon small" data-action="rt.move" data-rid="${rid}" data-id="${it.id}" data-dir="-1" ${i === 0 ? 'disabled' : ''} aria-label="Subir">↑</button>
+        <button class="icon small" data-action="rt.move" data-rid="${rid}" data-id="${it.id}" data-dir="1" ${i === r.items.length - 1 ? 'disabled' : ''} aria-label="Bajar">↓</button>
+        <button class="icon small" data-action="rt.remove" data-rid="${rid}" data-id="${it.id}" aria-label="Quitar">✕</button>
       </div>
       <div class="nums">
-        <label>Series<input inputmode="numeric" value="${it.sets}" data-change="rt.field" data-day="${day}" data-id="${it.id}" data-f="sets"></label>
-        <label>Reps mín<input inputmode="numeric" value="${it.repMin}" data-change="rt.field" data-day="${day}" data-id="${it.id}" data-f="repMin"></label>
-        <label>Reps máx<input inputmode="numeric" value="${it.repMax}" data-change="rt.field" data-day="${day}" data-id="${it.id}" data-f="repMax"></label>
-        <label>Descanso s<input inputmode="numeric" value="${it.rest}" data-change="rt.field" data-day="${day}" data-id="${it.id}" data-f="rest"></label>
+        <label>Series<input inputmode="numeric" value="${it.sets}" data-change="rt.field" data-rid="${rid}" data-id="${it.id}" data-f="sets"></label>
+        <label>Reps mín<input inputmode="numeric" value="${it.repMin}" data-change="rt.field" data-rid="${rid}" data-id="${it.id}" data-f="repMin"></label>
+        <label>Reps máx<input inputmode="numeric" value="${it.repMax}" data-change="rt.field" data-rid="${rid}" data-id="${it.id}" data-f="repMax"></label>
+        <label>Descanso s<input inputmode="numeric" value="${it.rest}" data-change="rt.field" data-rid="${rid}" data-id="${it.id}" data-f="rest"></label>
       </div>
-      <input placeholder="Nota (opcional)" value="${esc(it.note)}" data-change="rt.field" data-day="${day}" data-id="${it.id}" data-f="note">
+      <input placeholder="Nota (opcional)" value="${esc(it.note)}" data-change="rt.field" data-rid="${rid}" data-id="${it.id}" data-f="note">
     </div>`).join('');
   return `
-    <div class="topbar"><button class="icon" data-action="nav.back" aria-label="Volver">‹</button><h1>Rutina</h1></div>
-    <div class="chips center">${chips}</div>
+    <div class="topbar"><button class="icon" data-action="nav.back" aria-label="Volver">‹</button><h1>${esc(r.name)}</h1></div>
     <section>
-      <label class="field">Nombre del día<input value="${esc(plan.name)}" data-change="rt.dayfield" data-day="${day}" data-f="name"></label>
-      <label class="field">Calentamiento (vacío = sin paso de calentamiento)<textarea rows="2" data-change="rt.dayfield" data-day="${day}" data-f="warmup">${esc(plan.warmup)}</textarea></label>
+      <label class="field">Nombre<input value="${esc(r.name)}" data-change="rt.rfield" data-rid="${rid}" data-f="name"></label>
+      <label class="field">Calentamiento (vacío = sin paso de calentamiento)<textarea rows="2" data-change="rt.rfield" data-rid="${rid}" data-f="warmup">${esc(r.warmup)}</textarea></label>
     </section>
-    <section><h2>Ejercicios de ${esc(DAYS_LONG[day])}</h2>${items || '<p class="muted">Día de descanso.</p>'}
-      <form class="add-row" data-submit="rt.add" data-day="${day}">
+    <section><h2>Ejercicios</h2>${items || '<p class="muted">Sin ejercicios todavía.</p>'}
+      <form class="add-row" data-submit="rt.add" data-rid="${rid}">
         <select name="ex" class="grow">${exerciseOptions()}</select><button class="primary">Agregar</button>
       </form>
       <button class="link" data-action="nav.go" data-to="ejercicios">Biblioteca de ejercicios</button>
-    </section>`;
+    </section>
+    <section><button class="block" data-action="rt.copy" data-rid="${rid}">Duplicar rutina</button>
+      <button class="block danger" data-action="rt.delete" data-rid="${rid}">Eliminar rutina</button></section>`;
 }
 
 function libraryScreen() {
@@ -326,39 +470,60 @@ function libraryScreen() {
 
 // ---------- tarjeta en Hoy y resumen semanal ----------
 export function todayCard() {
-  const d = dow(today());
-  const plan = dayPlan(d);
-  if (!plan.items.length) return `<section><h2>Entreno</h2><p class="muted">Hoy toca descanso.</p></section>`;
-  const sess = sessionFor(today(), d);
-  const doneSets = sess ? state.sets.filter(s => s.sessionId === sess.id).length : 0;
-  const totalSets = plan.items.reduce((a, it) => a + Number(it.sets), 0);
-  return `<section><h2>Entreno</h2>
-    <button class="check-row go ${doneSets >= totalSets ? 'done' : ''}" data-action="nav.tab" data-to="entrenar">
+  if (!T().routines.length) return `<section><h2>Entreno</h2>${activitiesHTML()}</section>`;
+  const tp = todayPlan();
+  const plan = dayPlan(tp.rid);
+  let row;
+  if (tp.rest || !plan.items.length) {
+    row = `<button class="check-row go" data-action="nav.tab" data-to="entrenar"><span class="box">☾</span>
+      <span class="label">Hoy toca descanso<small>${tp.rid ? `siguiente: ${esc(plan.name)}` : ''}</small></span></button>`;
+  } else {
+    const sess = sessionFor(today(), tp.rid);
+    const doneSets = sess ? state.sets.filter(s => s.sessionId === sess.id).length : 0;
+    const totalSets = plan.items.reduce((a, it) => a + Number(it.sets), 0);
+    row = `<button class="check-row go ${doneSets >= totalSets ? 'done' : ''}" data-action="nav.tab" data-to="entrenar">
       <span class="box">${doneSets >= totalSets ? '✓' : '▶'}</span>
       <span class="label">${esc(plan.name)}<small>${doneSets ? `${doneSets} de ${totalSets} series` : `${plan.items.length} ejercicios`}</small></span>
-    </button></section>`;
+    </button>`;
+  }
+  return `<section><h2>Entreno</h2>${row}${activitiesHTML()}</section>`;
 }
 
 weekExtras.push(days => {
-  const planned = days.filter(d => dayPlan(dow(d)).items.length).length;
-  const trained = new Set(state.sessions.filter(s => days.includes(s.date) && state.sets.some(x => x.sessionId === s.id)).map(s => s.date)).size;
-  return `<div class="summary-line"><span>Entrenamientos</span><b>${trained} de ${planned}</b></div>`;
+  const t = T();
+  const planned = days.filter(d => !t.restDays.includes(dow(d))).length;
+  const trained = new Set(state.sessions.filter(s => days.includes(s.date) && hasSets(s)).map(s => s.date)).size;
+  const counts = {};
+  t.log.filter(x => days.includes(x.date)).forEach(x => { counts[x.name] = (counts[x.name] || 0) + 1; });
+  const acts = Object.entries(counts).map(([n, c]) => `${esc(n)}${c > 1 ? ` ×${c}` : ''}`).join(', ');
+  return `<div class="summary-line"><span>Entrenamientos</span><b>${trained} de ${planned}</b></div>${acts ? `<div class="summary-line"><span>Otras actividades</span><b>${acts}</b></div>` : ''}`;
 });
 
 registerScreens({
   entrenar: { render: workoutScreen, fab: false },
   ejercicio: { tab: 'entrenar', render: historyScreen, fab: false },
-  rutina: { tab: 'mas', render: routineScreen },
+  rutinas: { tab: 'mas', render: planScreen, fab: false },
+  rutina: { tab: 'mas', render: routineScreen, fab: false },
   ejercicios: { tab: 'mas', render: libraryScreen }
 });
 
 function currentItem() {
-  const st = steps(dayPlan(ws.day));
+  const st = steps(dayPlan(ws.rid));
   return st[ws.step];
 }
 
 registerActions({
-  'wk.day': d => { resetWorkout(Number(d.day)); refresh(); },
+  'wk.train': () => { ws.rest = false; refresh(); },
+  'wk.pick': () => openSheet(pickSheet),
+  'wk.choose': d => { ws.rest = false; resetWorkout(d.rid); closeSheet(); render(); window.scrollTo(0, 0); },
+  'act.toggle': d => {
+    const t = T(), day = today();
+    const i = t.log.findIndex(x => x.date === day && x.name === d.name);
+    if (i >= 0) t.log.splice(i, 1); else t.log.push({ id: uid(), date: day, name: d.name });
+    save('training');
+    syncExHabit(day);
+    refresh();
+  },
   'wk.step': d => { ws.step += Number(d.dir); ws.draft = null; render(); window.scrollTo(0, 0); },
   'wk.goto': d => { ws.step = Number(d.i); ws.draft = null; render(); },
   'wk.adj': d => {
@@ -376,9 +541,9 @@ registerActions({
       if (!isNaN(v) && v >= 0) ws.draft[el.dataset.f] = v;
     });
     const it = currentItem();
-    let sess = sessionFor(ws.date, ws.day);
+    let sess = sessionFor(ws.date, ws.rid);
     if (!sess) {
-      sess = { id: uid(), date: ws.date, day: ws.day, startedAt: new Date().toISOString(), endedAt: null };
+      sess = { id: uid(), date: ws.date, routineId: ws.rid, startedAt: new Date().toISOString(), endedAt: null };
       state.sessions.push(sess);
       save('sessions');
     }
@@ -389,6 +554,7 @@ registerActions({
     ws.draft = prefill(it, sess);
     ws.draft.weight = keep;
     startTimer(Number(it.rest) || 60);
+    syncExHabit(ws.date);
     refresh();
   },
   'wk.unset': d => {
@@ -398,10 +564,11 @@ registerActions({
     state.sets.filter(x => x.sessionId === s.sessionId && x.exerciseId === s.exerciseId && x.n > s.n).forEach(x => { x.n--; });
     save('sets');
     ws.draft = null;
+    syncExHabit(s.date);
     refresh();
   },
   'wk.finish': () => {
-    const sess = sessionFor(ws.date, ws.day);
+    const sess = sessionFor(ws.date, ws.rid);
     if (sess) { sess.endedAt = new Date().toISOString(); save('sessions'); }
     stopTimer();
     toast(sess ? 'Sesión guardada' : 'No registraste series');
@@ -411,14 +578,44 @@ registerActions({
   'timer.add': () => { if (timer) { timer.endAt = Math.max(timer.endAt, Date.now()) + 15000; timer.total += 15; timer.fired = false; localStorage.setItem(TIMER_KEY, JSON.stringify(timer)); tick(); } },
   'timer.skip': () => stopTimer(),
 
-  'rt.day': d => go('rutina', { day: Number(d.day) }, { replace: true }),
-  'rt.dayfield': (d, el) => {
-    const day = state.routine.days[d.day] || (state.routine.days[d.day] = { name: '', warmup: '', items: [] });
-    day[d.f] = el.value.trim();
-    save('routine');
+  'pl.move': d => {
+    const c = T().cycle, i = Number(d.i), j = i + Number(d.dir);
+    [c[i], c[j]] = [c[j], c[i]];
+    save('training'); refresh();
+  },
+  'pl.out': d => { T().cycle.splice(Number(d.i), 1); save('training'); refresh(); },
+  'pl.in': (d, form) => { if (form.rid.value) { T().cycle.push(form.rid.value); save('training'); refresh(); } },
+  'pl.rest': d => {
+    const t = T(), day = Number(d.day);
+    t.restDays = t.restDays.includes(day) ? t.restDays.filter(x => x !== day) : [...t.restDays, day];
+    save('training'); ws.date = null; refresh();
+  },
+  'pl.edit': d => go('rutina', { id: d.id }),
+  'pl.new': (d, form) => {
+    const name = form.name.value.trim();
+    if (!name) return;
+    const r = { id: uid(), name, warmup: WARMUP, items: [] };
+    T().routines.push(r);
+    T().cycle.push(r.id);
+    save('training');
+    go('rutina', { id: r.id });
+  },
+  'pl.habit': (d, el) => { T().habitId = el.value; save('training'); },
+  'act.add': (d, form) => {
+    const name = form.name.value.trim();
+    if (!name || T().activities.includes(name)) return;
+    T().activities.push(name); save('training'); refresh();
+  },
+  'act.remove': d => { T().activities.splice(Number(d.i), 1); save('training'); refresh(); },
+
+  'rt.rfield': (d, el) => {
+    const r = routineById(d.rid);
+    if (d.f === 'name' && !el.value.trim()) { el.value = r.name; return; }
+    r[d.f] = el.value.trim();
+    save('training');
   },
   'rt.field': (d, el) => {
-    const it = state.routine.days[d.day].items.find(x => x.id === d.id);
+    const it = routineById(d.rid).items.find(x => x.id === d.id);
     if (['sets', 'repMin', 'repMax', 'rest'].includes(d.f)) {
       const v = parseInt(el.value, 10);
       if (isNaN(v) || v < 0) { el.value = it[d.f]; return; }
@@ -427,27 +624,41 @@ registerActions({
     } else {
       it[d.f] = d.f === 'note' ? el.value.trim() : el.value;
     }
-    save('routine');
+    save('training');
   },
   'rt.move': d => {
-    const items = state.routine.days[d.day].items;
+    const items = routineById(d.rid).items;
     const i = items.findIndex(x => x.id === d.id), j = i + Number(d.dir);
     [items[i], items[j]] = [items[j], items[i]];
-    save('routine');
+    save('training');
     refresh();
   },
   'rt.remove': d => {
-    const day = state.routine.days[d.day];
-    day.items = day.items.filter(x => x.id !== d.id);
-    save('routine');
+    const r = routineById(d.rid);
+    r.items = r.items.filter(x => x.id !== d.id);
+    save('training');
     refresh();
   },
   'rt.add': (d, form) => {
-    const day = state.routine.days[d.day] || (state.routine.days[d.day] = { name: DAYS_LONG[d.day], warmup: '', items: [] });
-    if (day.name === 'Descanso' && !day.items.length) day.name = DAYS_LONG[d.day];
-    day.items.push({ id: uid(), exerciseId: form.ex.value, sets: 3, repMin: 8, repMax: 12, rest: 90, note: '' });
-    save('routine');
+    routineById(d.rid).items.push({ id: uid(), exerciseId: form.ex.value, sets: 3, repMin: 8, repMax: 12, rest: 90, note: '' });
+    save('training');
     refresh();
+  },
+  'rt.copy': d => {
+    const r = routineById(d.rid);
+    const c = { id: uid(), name: r.name + ' (copia)', warmup: r.warmup, items: r.items.map(x => ({ ...x, id: uid() })) };
+    T().routines.push(c);
+    save('training');
+    go('rutina', { id: c.id }, { replace: true });
+  },
+  'rt.delete': d => {
+    if (!confirm('¿Eliminar esta rutina? Tu historial de series se queda.')) return;
+    const t = T();
+    t.routines = t.routines.filter(x => x.id !== d.rid);
+    t.cycle = t.cycle.filter(x => x !== d.rid);
+    save('training');
+    ws.date = null;
+    back();
   },
   'ex.add': (d, form) => {
     const name = form.name.value.trim();
