@@ -7,6 +7,7 @@ import { registerScreens, registerActions, refresh, openSheet, closeSheet, reren
 import { today, addDays, weekStart, diffDays, fmtShort, fmtLong, DAYS_LETTER, dow, esc } from './util.js';
 import { weekExtras } from './habits.js';
 import { tasksExtras } from './tasks.js';
+import { plannedMin } from './schedule.js';
 
 registerCollections({ projects: [] });
 
@@ -30,7 +31,7 @@ function cardHTML(p) {
   const pct = goal ? Math.min(100, (100 * done) / goal) : 0;
   const tl = targetLabel(p);
   return `<div class="card proj">
-    <button class="proj-name" data-action="proj.edit" data-id="${p.id}">${esc(p.name)}<small>${fmtH(done)} de ${fmtH(goal)} esta semana${tl ? ' · ' + tl : ''}</small></button>
+    <button class="proj-name" data-action="proj.edit" data-id="${p.id}">${esc(p.name)}<small>${fmtH(done)} de ${fmtH(goal)} esta semana${plannedMin(p.id) ? ` · ${fmtH(plannedMin(p.id))} en tu horario` : ''}${tl ? ' · ' + tl : ''}</small></button>
     <div class="track"><span style="width:${pct}%" class="${done >= goal && goal ? 'met' : ''}"></span></div>
     <div class="row2"><button data-action="proj.log" data-id="${p.id}" data-min="30">+30 min</button><button data-action="proj.log" data-id="${p.id}" data-min="60">+1 h</button></div>
   </div>`;
