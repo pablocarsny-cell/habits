@@ -1,6 +1,6 @@
 // Service worker: guarda la app para que abra sin conexión.
 // Sube VERSION cada vez que publiques cambios para que el teléfono los descargue.
-const VERSION = 'v11';
+const VERSION = 'v12';
 const FILES = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'vendor/supabase.js',
   'js/app.js', 'js/ui.js', 'js/store.js', 'js/util.js', 'js/cloud.js', 'js/config.js',

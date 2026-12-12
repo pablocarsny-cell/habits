@@ -291,3 +291,4 @@ b.low { color: var(--warn); }
 .ex-head h1 { margin: 2px 0; }
 .ex-head .arrow { font-size: 30px; min-width: 44px; min-height: 56px; background: var(--card2); }
 .ex-head .arrow:disabled { opacity: .3; }
+.streak { text-align: center; margin: 6px 0 0; font-size: 15px; }

@@ -13,7 +13,7 @@
 import { state, save, registerCollections, uid } from './store.js';
 import { registerScreens, registerActions, refresh, go, back, render, toast, onAfterRender, openSheet, closeSheet } from './ui.js';
 import { today, addDays, dow, DAYS_LETTER, DAYS_LONG, fmtShort, fmtLong, esc, fmtSecs } from './util.js';
-import { weekExtras, activeHabits } from './habits.js';
+import { weekExtras, activeHabits, streakSkips } from './habits.js';
 
 const WEIGHT_STEP = 5;
 
@@ -133,6 +133,40 @@ function syncExHabit(date) {
   }
 }
 
+// ---------- racha de entreno ----------
+// Cuenta días seguidos con entreno (gym o actividad). Los días de descanso no la rompen;
+// si entrenas en un día de descanso, también suma. Si hoy aún no entrenas, cuenta desde ayer.
+const trainedOn = d => state.sessions.some(s => s.date === d && hasSets(s)) || T().log.some(x => x.date === d);
+const restOn = d => T().restDays.includes(dow(d));
+function firstTrainDate() {
+  const ds = state.sessions.filter(hasSets).map(s => s.date).concat(T().log.map(x => x.date));
+  return ds.length ? ds.reduce((a, b) => (a < b ? a : b)) : null;
+}
+export function trainStreak() {
+  const first = firstTrainDate();
+  if (!first) return { now: 0, best: 0 };
+  const t0 = today();
+  let now = 0;
+  let d = trainedOn(t0) ? t0 : addDays(t0, -1);
+  while (d >= first) {
+    if (trainedOn(d)) now++;
+    else if (!restOn(d)) break;
+    d = addDays(d, -1);
+  }
+  let best = 0, cur = 0;
+  for (d = first; d <= t0; d = addDays(d, 1)) {
+    if (trainedOn(d)) { cur++; best = Math.max(best, cur); } else if (!restOn(d) && d !== t0) cur = 0;
+  }
+  return { now, best };
+}
+function streakHTML() {
+  const { now, best } = trainStreak();
+  if (!best) return '';
+  return `<p class="streak">🔥 Racha de entreno: <b>${now} día${now === 1 ? '' : 's'}</b>${best > now ? ` <span class="muted">· récord ${best}</span>` : now > 1 ? ' <span class="muted">· tu récord</span>' : ''}</p>`;
+}
+// El hábito de ejercicio tampoco pierde la racha en días de descanso.
+streakSkips.push((hid, d) => hid === exHabitId() && restOn(d));
+
 function activitiesHTML(d = today()) {
   const t = T();
   if (!t.activities.length) return '';
@@ -229,7 +263,7 @@ function weekStrip() {
 function workoutScreen() {
   if (ws.today !== today()) selectDate(today());
   const isToday = ws.date === today();
-  const extras = (isToday ? headerExtras.map(f => f()).join('') : '') + weekStrip();
+  const extras = (isToday ? headerExtras.map(f => f()).join('') : '') + streakHTML() + weekStrip();
   if (!T().routines.length) {
     return `${extras}<div class="empty"><h1>Sin rutinas</h1><p class="muted">Crea una en ⚙ → Rutinas.</p></div>${activitiesHTML(ws.date)}`;
   }
@@ -527,7 +561,8 @@ export function todayCard() {
       <span class="label">${esc(plan.name)}<small>${doneSets ? `${doneSets} de ${totalSets} series` : `${plan.items.length} ejercicios`}</small></span>
     </button>`;
   }
-  return `<section><h2>Entreno</h2>${row}${activitiesHTML()}</section>`;
+  const sk = trainStreak().now;
+  return `<section><h2>Entreno${sk ? ` <span class="count">🔥 ${sk} día${sk === 1 ? '' : 's'}</span>` : ''}</h2>${row}${activitiesHTML()}</section>`;
 }
 
 weekExtras.push(days => {
@@ -537,7 +572,8 @@ weekExtras.push(days => {
   const counts = {};
   t.log.filter(x => days.includes(x.date)).forEach(x => { counts[x.name] = (counts[x.name] || 0) + 1; });
   const acts = Object.entries(counts).map(([n, c]) => `${esc(n)}${c > 1 ? ` ×${c}` : ''}`).join(', ');
-  return `<div class="summary-line"><span>Entrenamientos</span><b>${trained} de ${planned}</b></div>${acts ? `<div class="summary-line"><span>Otras actividades</span><b>${acts}</b></div>` : ''}`;
+  const sk = trainStreak();
+  return `<div class="summary-line"><span>Entrenamientos</span><b>${trained} de ${planned}</b></div>${sk.best ? `<div class="summary-line"><span>Racha de entreno</span><b>${sk.now} día${sk.now === 1 ? '' : 's'} · récord ${sk.best}</b></div>` : ''}${acts ? `<div class="summary-line"><span>Otras actividades</span><b>${acts}</b></div>` : ''}`;
 });
 
 registerScreens({

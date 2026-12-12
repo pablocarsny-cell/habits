@@ -28,11 +28,18 @@ function toggle(habitId, date) {
 }
 
 // Racha: días seguidos cumplidos terminando hoy (si hoy aún no, se cuenta desde ayer).
+// Otros módulos pueden indicar días que no rompen la racha (p. ej. descanso del entreno).
+export const streakSkips = []; // fn(habitId, date) -> true si ese día no cuenta ni rompe
 export function streak(habitId) {
+  const skip = d => streakSkips.some(f => f(habitId, d));
   let d = today();
   if (!isDone(habitId, d)) d = addDays(d, -1);
   let n = 0;
-  while (isDone(habitId, d)) { n++; d = addDays(d, -1); }
+  for (let guard = 0; guard < 3650; guard++) {
+    if (isDone(habitId, d)) n++;
+    else if (!skip(d)) break;
+    d = addDays(d, -1);
+  }
   return n;
 }
 
