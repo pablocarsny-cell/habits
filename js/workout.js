@@ -12,7 +12,7 @@
 
 import { state, save, registerCollections, uid } from './store.js';
 import { registerScreens, registerActions, refresh, go, back, render, toast, onAfterRender, openSheet, closeSheet } from './ui.js';
-import { today, dow, DAYS_LETTER, DAYS_LONG, fmtShort, esc, fmtSecs } from './util.js';
+import { today, addDays, dow, DAYS_LETTER, DAYS_LONG, fmtShort, fmtLong, esc, fmtSecs } from './util.js';
 import { weekExtras, activeHabits } from './habits.js';
 
 const WEIGHT_STEP = 5;
@@ -100,13 +100,13 @@ function nextInCycle(before) {
   const last = past[past.length - 1];
   return last ? t.cycle[(t.cycle.indexOf(sessRid(last)) + 1) % t.cycle.length] : t.cycle[0];
 }
-// Qué toca hoy: lo que ya empezaste hoy, o la siguiente del ciclo. rest = día de descanso.
-export function todayPlan() {
-  const d = today();
+// Qué toca un día: lo que ya hiciste ese día, o la siguiente del ciclo. rest = día de descanso / sin entreno.
+export function todayPlan() { return planFor(today()); }
+function planFor(d) {
   const done = state.sessions.filter(s => s.date === d && hasSets(s)).sort(byTime);
   if (done.length) return { rid: sessRid(done[done.length - 1]), rest: false };
   const rid = nextInCycle(d);
-  return { rid, rest: !rid || T().restDays.includes(dow(d)) };
+  return { rid, rest: !rid || d < today() || T().restDays.includes(dow(d)) };
 }
 
 // Hábito de ejercicio que se marca solo al registrar una serie o una actividad.
@@ -133,13 +133,13 @@ function syncExHabit(date) {
   }
 }
 
-function activitiesHTML() {
-  const t = T(), d = today();
+function activitiesHTML(d = today()) {
+  const t = T();
   if (!t.activities.length) return '';
   const done = t.log.filter(x => x.date === d);
-  return `<div class="acts"><p class="muted small">¿Otra actividad hoy?</p><div class="chips wrap">${t.activities.map(a => {
+  return `<div class="acts"><p class="muted small">¿Otra actividad ${d === today() ? 'hoy' : 'ese día'}?</p><div class="chips wrap">${t.activities.map(a => {
     const on = done.some(x => x.name === a);
-    return `<button class="chip ${on ? 'on' : ''}" data-action="act.toggle" data-name="${esc(a)}">${on ? '✓ ' : ''}${esc(a)}</button>`;
+    return `<button class="chip ${on ? 'on' : ''}" data-action="act.toggle" data-date="${d}" data-name="${esc(a)}">${on ? '✓ ' : ''}${esc(a)}</button>`;
   }).join('')}</div></div>`;
 }
 
@@ -174,12 +174,18 @@ function suggestion(item, excludeSessionId) {
 const fmtSets = sets => sets.map(s => `${s.weight}×${s.reps}`).join(' · ');
 
 // ---------- estado de la pantalla Entrenar ----------
-const ws = { date: null, rid: null, rest: false, step: 0, draft: null };
+const ws = { today: null, date: null, rid: null, rest: false, step: 0, draft: null };
 function steps(plan) {
   return (plan.warmup ? [{ warmup: true }] : []).concat(plan.items);
 }
+function selectDate(date) {
+  const tp = planFor(date);
+  ws.today = today();
+  ws.date = date;
+  ws.rest = tp.rest;
+  resetWorkout(tp.rid);
+}
 function resetWorkout(rid) {
-  ws.date = today();
   ws.rid = rid;
   ws.draft = null;
   const plan = dayPlan(rid);
@@ -205,30 +211,43 @@ function prefill(item, sess) {
   };
 }
 
+// Últimos 7 días: qué rutina o actividad hiciste cada día. Tocar un día lo abre para ver o editar.
+const shortName = n => n.split(/[\/·,(]/)[0].trim();
+function weekStrip() {
+  const t0 = today();
+  const cells = Array.from({ length: 7 }, (_, i) => addDays(t0, i - 6)).map(d => {
+    const done = state.sessions.filter(s => s.date === d && hasSets(s)).map(s => routineById(sessRid(s))).filter(Boolean).map(r => shortName(r.name));
+    const acts = T().log.filter(x => x.date === d).map(x => x.name);
+    const label = [...new Set(done)].concat(acts).join(' + ');
+    const rest = !label && T().restDays.includes(dow(d));
+    return `<button class="wday ${d === ws.date ? 'on' : ''} ${label ? 'did' : ''}" data-action="wk.date" data-date="${d}">
+      <span class="wl">${d === t0 ? 'Hoy' : DAYS_LETTER[dow(d)] + ' ' + Number(d.slice(8))}</span><span class="wr">${label ? esc(label) : rest ? 'desc.' : '—'}</span></button>`;
+  }).join('');
+  return `<div class="wstrip">${cells}</div>`;
+}
+
 function workoutScreen() {
-  if (ws.date !== today()) {
-    const tp = todayPlan();
-    ws.rest = tp.rest;
-    resetWorkout(tp.rid);
-  }
-  const extras = headerExtras.map(f => f()).join('');
+  if (ws.today !== today()) selectDate(today());
+  const isToday = ws.date === today();
+  const extras = (isToday ? headerExtras.map(f => f()).join('') : '') + weekStrip();
   if (!T().routines.length) {
-    return `${extras}<div class="empty"><h1>Sin rutinas</h1><p class="muted">Crea una en ⚙ → Rutinas.</p></div>${activitiesHTML()}`;
+    return `${extras}<div class="empty"><h1>Sin rutinas</h1><p class="muted">Crea una en ⚙ → Rutinas.</p></div>${activitiesHTML(ws.date)}`;
   }
   if (ws.rest) {
     const nxt = routineById(ws.rid);
-    return `${extras}<div class="empty"><h1>Hoy toca descanso</h1>
-      ${nxt ? `<p class="muted">Lo siguiente en tu ciclo es <b>${esc(nxt.name)}</b>.</p><button class="primary" data-action="wk.train">Entrenar de todas formas</button>` : ''}
-      <button class="link" data-action="wk.pick">Elegir otra rutina</button></div>${activitiesHTML()}`;
+    return `${extras}<div class="empty">${isToday ? `<h1>Hoy toca descanso</h1>
+      ${nxt ? `<p class="muted">Lo siguiente en tu ciclo es <b>${esc(nxt.name)}</b>.</p><button class="primary" data-action="wk.train">Entrenar de todas formas</button>` : ''}`
+      : `<h1>No registraste entreno</h1><p class="muted">${esc(fmtLong(ws.date))}</p>${nxt ? `<button class="primary" data-action="wk.train">Registrar ${esc(nxt.name)}</button>` : ''}`}
+      <button class="link" data-action="wk.pick">Elegir otra rutina</button></div>${activitiesHTML(ws.date)}`;
   }
   const plan = dayPlan(ws.rid);
   const st = steps(plan);
   const sess = sessionFor(ws.date, ws.rid);
-  const isNext = ws.rid === todayPlan().rid;
-  const header = `${extras}<p class="eyebrow wk-title">${isNext ? 'Toca hoy' : 'Elegiste'} · ${esc(plan.name)} <button class="link inline" data-action="wk.pick">cambiar</button></p>`;
+  const isNext = isToday && ws.rid === todayPlan().rid;
+  const header = `${extras}<p class="eyebrow wk-title">${isToday ? (isNext ? 'Toca hoy' : 'Elegiste') : esc(fmtLong(ws.date))} · ${esc(plan.name)} <button class="link inline" data-action="wk.pick">cambiar</button></p>`;
 
   if (!plan.items.length) {
-    return `${header}<div class="empty"><h1>Rutina vacía</h1><p class="muted">Agrégale ejercicios en ⚙ → Rutinas.</p></div>${activitiesHTML()}`;
+    return `${header}<div class="empty"><h1>Rutina vacía</h1><p class="muted">Agrégale ejercicios en ⚙ → Rutinas.</p></div>${activitiesHTML(ws.date)}`;
   }
   ws.step = Math.min(ws.step, st.length - 1);
   const it = st[ws.step];
@@ -244,8 +263,8 @@ function workoutScreen() {
 
   if (it.warmup) {
     return `${header}${dots}
-      <div class="card"><p class="eyebrow">Paso 1 · Calentamiento</p><h1>Calentamiento</h1><p class="big-note">${esc(plan.warmup)}</p>
-      <button class="primary block" data-action="wk.step" data-dir="1">Listo, empezar</button></div>${activitiesHTML()}`;
+      <div class="card wk-card"><p class="eyebrow">Paso 1 · Calentamiento</p><h1>Calentamiento</h1><p class="big-note">${esc(plan.warmup)}</p>
+      <button class="primary block" data-action="wk.step" data-dir="1">Listo, empezar</button></div>${activitiesHTML(ws.date)}`;
   }
 
   const done = sess ? setsOf(sess.id, it.exerciseId) : [];
@@ -271,9 +290,12 @@ function workoutScreen() {
   for (let n = nextN + 1; n <= it.sets; n++) rows += `<div class="set pending"><span class="n">${n}</span><span class="v muted">pendiente</span></div>`;
 
   return `${header}${dots}
-    <div class="card">
-      <p class="eyebrow">Ejercicio ${idx} de ${exCount}</p>
-      <h1>${esc(exName(it.exerciseId))}</h1>
+    <div class="card wk-card">
+      <div class="ex-head">
+        <button class="icon arrow" data-action="wk.step" data-dir="-1" ${ws.step === 0 ? 'disabled' : ''} aria-label="Ejercicio anterior">‹</button>
+        <div class="grow"><p class="eyebrow">Ejercicio ${idx} de ${exCount}</p><h1>${esc(exName(it.exerciseId))}</h1></div>
+        <button class="icon arrow" data-action="wk.step" data-dir="1" ${ws.step >= st.length - 1 ? 'disabled' : ''} aria-label="Siguiente ejercicio">›</button>
+      </div>
       <p class="target">${it.sets}×${it.repMin}${it.repMax !== it.repMin ? '-' + it.repMax : ''} · descanso ${it.rest} s</p>
       ${it.note ? `<p class="note">${esc(it.note)}</p>` : ''}
       <p class="last">${last ? `Última vez (${esc(fmtShort(last[0].date))}): <b>${fmtSets(last)}</b>` : 'Primera vez: elige un peso cómodo.'}</p>
@@ -281,7 +303,7 @@ function workoutScreen() {
       <div class="sets">${rows}</div>
       <button class="link" data-action="wk.history" data-id="${it.exerciseId}">Ver historial</button>
     </div>
-    ${nav}${ws.step === st.length - 1 ? activitiesHTML() : ''}`;
+    ${nav}${ws.step === st.length - 1 ? activitiesHTML(ws.date) : ''}`;
 }
 
 function pickSheet() {
@@ -290,6 +312,25 @@ function pickSheet() {
   const order = [...t.cycle.map(routineById).filter(Boolean), ...t.routines.filter(r => !t.cycle.includes(r.id))];
   return `<div class="sheet-form"><h2>¿Qué rutina hoy?</h2><div class="menu">${order.map(r => `<button data-action="wk.choose" data-rid="${r.id}">${esc(r.name)}<small>${r.id === next ? 'siguiente en el ciclo · ' : t.cycle.includes(r.id) ? '' : 'fuera del ciclo · '}${r.items.length} ejercicios</small></button>`).join('')}</div></div>`;
 }
+
+// Deslizar a la izquierda/derecha sobre la tarjeta cambia de ejercicio.
+let touch = null;
+document.addEventListener('touchstart', e => {
+  const card = e.target.closest && e.target.closest('.wk-card');
+  touch = card && !e.target.closest('input') && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+}, { passive: true });
+document.addEventListener('touchend', e => {
+  if (!touch || document.body.dataset.screen !== 'entrenar') return;
+  const dx = e.changedTouches[0].clientX - touch.x, dy = e.changedTouches[0].clientY - touch.y;
+  touch = null;
+  if (Math.abs(dx) < 60 || Math.abs(dx) < 2 * Math.abs(dy)) return;
+  const max = steps(dayPlan(ws.rid)).length - 1;
+  const next = ws.step + (dx < 0 ? 1 : -1);
+  if (next < 0 || next > max) return;
+  ws.step = next;
+  ws.draft = null;
+  render();
+}, { passive: true });
 
 // ---------- cronómetro de descanso (calculado con la hora de fin) ----------
 const TIMER_KEY = 'habitos-timer';
@@ -514,10 +555,11 @@ function currentItem() {
 
 registerActions({
   'wk.train': () => { ws.rest = false; refresh(); },
+  'wk.date': d => { selectDate(d.date); render(); },
   'wk.pick': () => openSheet(pickSheet),
   'wk.choose': d => { ws.rest = false; resetWorkout(d.rid); closeSheet(); render(); window.scrollTo(0, 0); },
   'act.toggle': d => {
-    const t = T(), day = today();
+    const t = T(), day = d.date || today();
     const i = t.log.findIndex(x => x.date === day && x.name === d.name);
     if (i >= 0) t.log.splice(i, 1); else t.log.push({ id: uid(), date: day, name: d.name });
     save('training');
@@ -588,7 +630,7 @@ registerActions({
   'pl.rest': d => {
     const t = T(), day = Number(d.day);
     t.restDays = t.restDays.includes(day) ? t.restDays.filter(x => x !== day) : [...t.restDays, day];
-    save('training'); ws.date = null; refresh();
+    save('training'); ws.today = null; refresh();
   },
   'pl.edit': d => go('rutina', { id: d.id }),
   'pl.new': (d, form) => {
@@ -657,7 +699,7 @@ registerActions({
     t.routines = t.routines.filter(x => x.id !== d.rid);
     t.cycle = t.cycle.filter(x => x !== d.rid);
     save('training');
-    ws.date = null;
+    ws.today = null;
     back();
   },
   'ex.add': (d, form) => {

@@ -235,12 +235,12 @@ weekExtras.push(days => {
   });
   if (!cols.some(c => c.has || c.b != null)) return '';
   const cell = (c, v, cls = '') => `<td class="ncell ${cls} ${c.partial ? 'partial' : ''}">${c.future || v == null ? '' : v}</td>`;
-  const k = v => (v >= 1000 ? (v / 1000).toFixed(1) + 'k' : String(Math.round(v)));
+  const k = v => String(Math.round(v));
   const row = (label, fn) => `<tr><th class="hname">${label}</th>${cols.map(fn).join('')}</tr>`;
   const rows = [
     row('Consumidas', c => cell(c, c.has ? k(c.n.kcal) : null)),
     row('Quemadas', c => cell(c, c.b != null ? k(c.b) : null)),
-    row('Déficit', c => { if (!c.has || c.b == null) return cell(c, null); const x = c.b - c.n.kcal; return cell(c, (x >= 0 ? '' : '+') + k(Math.abs(x)), x >= 0 ? 'good' : 'low'); }),
+    row('Déficit', c => { if (!c.has || c.b == null) return cell(c, null); const x = c.b - c.n.kcal; return cell(c, (x >= 0 ? '' : '+') + Math.round(Math.abs(x)), x >= 0 ? 'good' : 'low'); }),
     row('Proteína g', c => cell(c, c.has ? Math.round(c.n.p) : null, c.has && c.n.p >= state.goals.protein ? 'good' : '')),
     row('Carbos g', c => cell(c, c.has ? Math.round(c.n.c) : null)),
     row('Grasa g', c => cell(c, c.has ? Math.round(c.n.g) : null))
@@ -252,7 +252,7 @@ weekExtras.push(days => {
   return `<h2>Nutrición</h2>
     <div class="grid-wrap"><table class="grid ntable"><thead><tr><th></th>${days.map(d => `<th class="${d === t0 ? 'today' : ''}">${DAYS_LETTER[dow(d)]}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
     ${avgIn != null ? `<div class="summary-line"><span>Consumidas por día (promedio)</span><b>${n0(avgIn)} kcal</b></div>` : ''}
-    ${both.length ? `<div class="summary-line"><span>${totalDef >= 0 ? 'Déficit' : 'Superávit'} de la semana (${both.length} días)</span><b class="${totalDef >= 0 ? 'good' : 'low'}">${n0(Math.abs(totalDef))} kcal ≈ ${(Math.abs(totalDef) / 7700).toFixed(2)} kg</b></div>` : ''}
+    ${both.length ? `<div class="summary-line"><span>${totalDef >= 0 ? 'Déficit' : 'Superávit'} de la semana (${both.length} días)</span><b class="${totalDef >= 0 ? 'good' : 'low'}">${n0(Math.abs(totalDef))} kcal ≈ ${(Math.abs(totalDef) / 7700).toFixed(3)} kg (${n0(Math.abs(totalDef) / 7.7)} g)</b></div>` : ''}
     <p class="muted small">Estimaciones por foto o descripción (punto medio del rango). Hoy no cuenta en los totales hasta que termine.</p>`;
 });
 
