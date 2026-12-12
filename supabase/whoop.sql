@@ -8,3 +8,5 @@ create table public.whoop_tokens (
   state text
 );
 alter table public.whoop_tokens enable row level security;
+-- Permiso explícito solo para el servidor (algunos proyectos no lo dan por defecto).
+grant select, insert, update, delete on public.whoop_tokens to service_role;
