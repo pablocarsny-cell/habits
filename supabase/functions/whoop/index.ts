@@ -19,8 +19,8 @@ const TOKEN_URL = "https://api.prod.whoop.com/oauth/oauth2/token";
 const API = "https://api.prod.whoop.com/developer/v2";
 const SCOPES = "offline read:sleep read:recovery read:cycles read:workout";
 
-const CLIENT_ID = Deno.env.get("WHOOP_CLIENT_ID") ?? "";
-const CLIENT_SECRET = Deno.env.get("WHOOP_CLIENT_SECRET") ?? "";
+const CLIENT_ID = (Deno.env.get("WHOOP_CLIENT_ID") ?? "").trim().replace(/^["']|["']$/g, "");
+const CLIENT_SECRET = (Deno.env.get("WHOOP_CLIENT_SECRET") ?? "").trim().replace(/^["']|["']$/g, "");
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const REDIRECT_URI = `${SUPABASE_URL}/functions/v1/whoop`;
 
