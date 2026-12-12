@@ -224,3 +224,14 @@ button.link.inline { min-height: 0; padding: 0 0 0 8px; font-size: 13px; text-tr
 .macros b { display: block; color: var(--text); font-size: 16px; }
 .warn { color: var(--warn); }
 .sheet { overflow-y: auto; }
+
+/* Whoop */
+.whoop-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0 0; }
+.stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; }
+.stat small { display: block; color: var(--muted); font-size: 12px; }
+.stat b { font-size: 20px; }
+.stat b + small { display: inline; margin-left: 4px; }
+.stat.good b { color: var(--accent); }
+.stat.mid b { color: #facc15; }
+.stat.low b { color: var(--danger); }
+.whoop-w { margin: 6px 0 0; }

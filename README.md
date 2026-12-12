@@ -27,6 +27,18 @@ La API key de Anthropic vive solo en una Edge Function de Supabase, nunca en la 
 3. Supabase → Edge Functions → Secrets: agrega `ANTHROPIC_API_KEY` con tu key.
 Modelo: `claude-sonnet-5-5` (cámbialo a `claude-opus-5-5` en la constante `MODEL` si quieres más precisión).
 
+## Whoop (Fase 4)
+Los tokens de WHOOP viven solo en la tabla `whoop_tokens` (sin acceso desde la app) y en la función `whoop`.
+1. En developer-dashboard.whoop.com crea una app con Redirect URL
+   `https://zaaskdocqfsutdxmvfro.supabase.co/functions/v1/whoop` y los scopes
+   offline, read:sleep, read:recovery, read:cycles, read:workout.
+2. En Supabase corre `supabase/whoop.sql`.
+3. Edge Functions → nueva función `whoop` con `supabase/functions/whoop/index.ts`, con **Verify JWT apagado**
+   (WHOOP la llama al volver del login; la función verifica tu sesión por su cuenta).
+4. Secrets: `WHOOP_CLIENT_ID` y `WHOOP_CLIENT_SECRET`.
+5. En la app: Más → Whoop → Conectar.
+"Dormir temprano" se marca solo si te acostaste antes de la hora límite (23:00 por defecto); nunca desmarca lo que marcaste tú.
+
 ## Desplegar (GitHub Pages)
 1. Sube esta carpeta a un repositorio de GitHub.
 2. Settings → Pages → Deploy from a branch → `main` / root.

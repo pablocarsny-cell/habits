@@ -9,6 +9,7 @@ import { habitsSection } from './habits.js';
 import { todayCard } from './workout.js';
 import { overdueSection, todayTasksSection } from './tasks.js';
 import { foodSection, syncPhotos } from './food.js';
+import { syncWhoop, handleReturn } from './whoop.js';
 import { cloudEnabled, initCloud, ensureOwner, pull, push, signIn, signUp, signOut, currentUser, setRemoteChangeHandler } from './cloud.js';
 
 function homeScreen(params) {
@@ -26,6 +27,7 @@ function moreScreen() {
       <button data-action="nav.go" data-to="ejercicios">Ejercicios<small>biblioteca e historial</small></button>
       <button data-action="nav.go" data-to="tareas-archivo">Tareas completadas</button>
       <button data-action="nav.go" data-to="comidas">Fotos de comida<small>galería por día</small></button>
+      ${cloudEnabled ? '<button data-action="nav.go" data-to="whoop">Whoop<small>sueño, recovery, strain</small></button>' : ''}
     </section>
     <section><h2>Respaldo</h2>
       <button class="block" data-action="data.json">Exportar todo (JSON)</button>
@@ -136,7 +138,7 @@ async function boot() {
   if (cloudEnabled && !user) {
     goTab('login');
   } else {
-    if (user) { await ensureOwner(); pull().then(syncPhotos); }
+    if (user) { await ensureOwner(); pull().then(() => { syncPhotos(); handleReturn(); syncWhoop(); }); }
     goTab('hoy');
   }
   // Al volver a la app al día siguiente, "Hoy" debe ser hoy.

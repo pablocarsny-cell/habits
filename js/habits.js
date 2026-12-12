@@ -1,6 +1,6 @@
 // Módulo A: hábitos diarios.
 // habits:    [{ id, name, order, archived, createdAt }]
-// habitLogs: { 'YYYY-MM-DD': { [habitId]: 'manual' | 'whoop' } }   ('whoop' reservado para Fase 4)
+// habitLogs: { 'YYYY-MM-DD': { [habitId]: 'manual' | 'whoop' } }   ('whoop' = marcado automático, Fase 4)
 
 import { state, save, registerCollections, uid } from './store.js';
 import { registerScreens, registerActions, refresh, go, back } from './ui.js';
@@ -48,11 +48,12 @@ export function habitsSection(date) {
     </div>`;
   const rows = list.map(h => {
     const done = isDone(h.id, date);
+    const auto = done && state.habitLogs[date][h.id] === 'whoop';
     return `<button class="check-row ${done ? 'done' : ''}" data-action="habits.toggle" data-id="${h.id}" data-date="${date}">
-      <span class="box">${done ? '✓' : ''}</span><span class="label">${esc(h.name)}</span></button>`;
+      <span class="box">${done ? '✓' : ''}</span><span class="label">${esc(h.name)}${auto ? '<small>marcado por Whoop</small>' : ''}</span></button>`;
   }).join('');
   const doneCount = list.filter(h => isDone(h.id, date)).length;
-  return `${nav}
+  return `${nav}${dayExtras.map(f => f(date)).join('')}
     <section>
       <h2>Hábitos <span class="count">${doneCount}/${list.length}</span></h2>
       ${rows || '<p class="muted">Sin hábitos. Agrégalos en Más → Hábitos.</p>'}
@@ -87,8 +88,9 @@ function weekScreen(params) {
     ${extras}`;
 }
 
-// Otros módulos pueden añadir líneas al resumen semanal.
+// Otros módulos pueden añadir líneas al resumen semanal y bloques bajo la fecha en Hoy.
 export const weekExtras = [];
+export const dayExtras = [];
 
 function editScreen() {
   const list = state.habits.slice().sort((a, b) => a.order - b.order);
