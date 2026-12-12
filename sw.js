@@ -1,6 +1,6 @@
 // Service worker: guarda la app para que abra sin conexión.
 // Sube VERSION cada vez que publiques cambios para que el teléfono los descargue.
-const VERSION = 'v7';
+const VERSION = 'v8';
 const FILES = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'vendor/supabase.js',
   'js/app.js', 'js/ui.js', 'js/store.js', 'js/util.js', 'js/cloud.js', 'js/config.js',
@@ -21,7 +21,7 @@ self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
   e.respondWith(
-    fetch(e.request).then(res => {
+    fetch(e.request, { cache: 'no-cache' }).then(res => {
       const copy = res.clone();
       caches.open(VERSION).then(c => c.put(e.request, copy));
       return res;
