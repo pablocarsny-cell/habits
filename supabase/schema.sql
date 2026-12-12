@@ -11,3 +11,5 @@ alter table public.user_data enable row level security;
 -- Cada usuario solo puede leer y escribir sus propias filas.
 create policy "solo el dueño" on public.user_data for all to authenticated
   using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+-- Permiso explícito (algunos proyectos no lo dan por defecto). RLS sigue limitando a tus filas.
+grant select, insert, update, delete on public.user_data to authenticated;

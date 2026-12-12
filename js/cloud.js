@@ -103,7 +103,7 @@ export async function push() {
     setStatus('ok');
   } catch (e) {
     console.warn('push', e);
-    setStatus('error');
+    setStatus('error', e);
   } finally {
     pushing = false;
     if (collectionNames().some(n => meta[n] && meta[n].dirty)) schedulePush();
@@ -138,7 +138,7 @@ export async function pull() {
     push();
   } catch (e) {
     console.warn('pull', e);
-    setStatus('error');
+    setStatus('error', e);
   }
 }
 
@@ -175,7 +175,10 @@ export async function callFunction(name, body) {
 }
 
 export let syncStatus = 'idle';
-function setStatus(s) {
+let lastError = '';
+export function syncError() { return syncStatus === 'error' ? lastError : ''; }
+function setStatus(s, err) {
+  if (err) lastError = (err && err.message) || String(err);
   syncStatus = s;
   document.documentElement.dataset.sync = s;
 }

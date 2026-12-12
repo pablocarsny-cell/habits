@@ -10,7 +10,7 @@ import { todayCard } from './workout.js';
 import { overdueSection, todayTasksSection } from './tasks.js';
 import { foodSection, syncPhotos } from './food.js';
 import { syncWhoop, handleReturn } from './whoop.js';
-import { cloudEnabled, initCloud, ensureOwner, pull, push, signIn, signUp, signOut, currentUser, setRemoteChangeHandler } from './cloud.js';
+import { cloudEnabled, initCloud, ensureOwner, pull, push, signIn, signUp, signOut, currentUser, setRemoteChangeHandler, syncError } from './cloud.js';
 
 function homeScreen(params) {
   const date = params.date || today();
@@ -27,14 +27,14 @@ function moreScreen() {
       <button data-action="nav.go" data-to="ejercicios">Ejercicios<small>biblioteca e historial</small></button>
       <button data-action="nav.go" data-to="tareas-archivo">Tareas completadas</button>
       <button data-action="nav.go" data-to="comidas">Fotos de comida<small>galería por día</small></button>
-      ${cloudEnabled ? '<button data-action="nav.go" data-to="whoop">Whoop<small>sueño, recovery, strain</small></button>' : ''}
+      ${cloudEnabled ? '<button data-action="nav.go" data-to="whoop">Whoop<small>sueño, recovery, calorías</small></button>' : ''}
     </section>
     <section><h2>Respaldo</h2>
       <button class="block" data-action="data.json">Exportar todo (JSON)</button>
       <button class="block" data-action="data.csv">Exportar a CSV (Excel)</button>
       <label class="block button">Importar respaldo JSON<input type="file" accept="application/json,.json" data-change="data.import" hidden></label>
     </section>
-    ${cloudEnabled ? `<section><h2>Cuenta</h2><p class="muted">${esc(u ? u.email : '')} · <span class="sync-label"></span></p>
+    ${cloudEnabled ? `<section><h2>Cuenta</h2><p class="muted">${esc(u ? u.email : '')} · <span class="sync-label"></span></p>${syncError() ? `<p class="error small">${esc(syncError())}</p>` : ''}
       <button class="block" data-action="auth.out">Cerrar sesión</button></section>` : ''}`;
 }
 

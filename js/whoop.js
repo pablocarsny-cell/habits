@@ -2,7 +2,8 @@
 // whoop: {
 //   connected, lastSync,
 //   settings: { habitId, bedtime: 'HH:MM' },     // hábito que se marca solo y hora límite
-//   days: { 'YYYY-MM-DD': { sleep: { bed, wake, hours, perf }, recovery: { score, hrv, rhr }, strain, workouts: [{ sport, strain, minutes }] } }
+//   days: { 'YYYY-MM-DD': { sleep: { bed, wake, hours, perf }, recovery: { score, hrv, rhr }, strain, kcal, workouts: [{ sport, strain, minutes, kcal }] } }
+//   kcal = gasto total del día (ciclo de WHOOP, incluye metabolismo basal), convertido de kilojoules
 // }
 // Los tokens de WHOOP nunca llegan al teléfono: viven en la función 'whoop' de Supabase.
 
@@ -15,6 +16,7 @@ import { dayExtras, weekExtras, activeHabits } from './habits.js';
 registerCollections({ whoop: { connected: false, lastSync: null, settings: { habitId: null, bedtime: '23:00' }, days: {} } });
 
 const FN = 'whoop';
+const KJ = 4.184; // kilojoules por kilocaloría
 const W = () => state.whoop;
 
 // ---------- normalizar datos ----------
@@ -45,7 +47,11 @@ function merge(r) {
   }
   for (const c of r.cycles) {
     const k = local(c.start, c.timezone_offset).date;
-    if (c.score) dayOf(days, k).strain = c.score.strain;
+    if (c.score) {
+      const d = dayOf(days, k);
+      d.strain = c.score.strain;
+      if (c.score.kilojoule != null) d.kcal = c.score.kilojoule / KJ;
+    }
   }
   for (const rc of r.recoveries) {
     const k = sleepDay[rc.sleep_id];
@@ -54,7 +60,7 @@ function merge(r) {
   const wByDay = {};
   for (const w of r.workouts) {
     const k = local(w.start, w.timezone_offset).date;
-    (wByDay[k] || (wByDay[k] = [])).push({ sport: w.sport_name, strain: w.score ? w.score.strain : null, minutes: Math.round((new Date(w.end) - new Date(w.start)) / 60000) });
+    (wByDay[k] || (wByDay[k] = [])).push({ sport: w.sport_name, strain: w.score ? w.score.strain : null, kcal: w.score && w.score.kilojoule != null ? w.score.kilojoule / KJ : null, minutes: Math.round((new Date(w.end) - new Date(w.start)) / 60000) });
   }
   for (const [k, list] of Object.entries(wByDay)) dayOf(days, k).workouts = list;
   autoMark();
@@ -99,15 +105,17 @@ export async function syncWhoop({ force = false } = {}) {
   if (!cloudEnabled || !currentUser() || !navigator.onLine || syncing) return;
   const w = W();
   if (!w.connected && !force) return;
-  if (!force && w.lastSync && Date.now() - new Date(w.lastSync).getTime() < 30 * 60000) return;
+  if (!force && w.v >= 2 && w.lastSync && Date.now() - new Date(w.lastSync).getTime() < 30 * 60000) return;
   syncing = true;
   try {
-    const since = w.lastSync ? new Date(new Date(w.lastSync).getTime() - 3 * 86400000).toISOString() : undefined;
+    // v2: se agregaron calorías; la primera vez se vuelven a traer los últimos 30 días.
+    const since = w.lastSync && w.v >= 2 ? new Date(new Date(w.lastSync).getTime() - 3 * 86400000).toISOString() : undefined;
     const r = await callFunction(FN, { action: 'sync', since });
     w.connected = Boolean(r.connected);
     if (r.connected) {
       merge(r);
       w.lastSync = new Date().toISOString();
+      w.v = 2;
     }
     save('whoop');
     refresh();
@@ -147,8 +155,9 @@ dayExtras.push(date => {
   const cells = [];
   if (d.recovery) cells.push(`<div class="stat ${recColor(d.recovery.score)}"><small>Recovery</small><b>${Math.round(d.recovery.score)}%</b></div>`);
   if (d.sleep) cells.push(`<div class="stat"><small>Sueño</small><b>${fmtH(d.sleep.hours)}</b>${d.sleep.perf != null ? `<small>${Math.round(d.sleep.perf)}%</small>` : ''}</div>`);
-  if (d.strain != null) cells.push(`<div class="stat"><small>Strain</small><b>${d.strain.toFixed(1)}</b></div>`);
-  const w = (d.workouts || []).map(x => `${esc(x.sport)} ${x.minutes} min${x.strain != null ? ` · ${x.strain.toFixed(1)}` : ''}`).join(' · ');
+  if (d.kcal != null) cells.push(`<div class="stat"><small>Quemadas</small><b>${Math.round(d.kcal).toLocaleString('es')}</b><small>kcal</small></div>`);
+  else if (d.strain != null) cells.push(`<div class="stat"><small>Strain</small><b>${d.strain.toFixed(1)}</b></div>`);
+  const w = (d.workouts || []).map(x => `${esc(x.sport)} ${x.minutes} min${x.kcal != null ? ` · ${Math.round(x.kcal)} kcal` : ''}`).join(' · ');
   return `<div class="whoop-row">${cells.join('')}</div>${w ? `<p class="muted small whoop-w">Entrenos Whoop: ${w}</p>` : ''}`;
 });
 
@@ -157,9 +166,11 @@ weekExtras.push(days => {
   const ds = days.map(k => W().days[k]).filter(Boolean);
   const sl = ds.filter(d => d.sleep).map(d => d.sleep.hours);
   const rc = ds.filter(d => d.recovery).map(d => d.recovery.score);
+  const kc = ds.filter(d => d.kcal != null).map(d => d.kcal);
   const avg = a => a.reduce((x, y) => x + y, 0) / a.length;
   return (sl.length ? `<div class="summary-line"><span>Sueño promedio (Whoop)</span><b>${fmtH(avg(sl))}</b></div>` : '') +
-    (rc.length ? `<div class="summary-line"><span>Recovery promedio</span><b>${Math.round(avg(rc))}%</b></div>` : '');
+    (rc.length ? `<div class="summary-line"><span>Recovery promedio</span><b>${Math.round(avg(rc))}%</b></div>` : '') +
+    (kc.length ? `<div class="summary-line"><span>Calorías quemadas por día (Whoop)</span><b>${Math.round(avg(kc)).toLocaleString('es')} kcal</b></div>` : '');
 });
 
 function whoopScreen() {
