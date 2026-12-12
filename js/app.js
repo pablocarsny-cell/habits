@@ -10,6 +10,7 @@ import { todayCard } from './workout.js';
 import { overdueSection, todayTasksSection } from './tasks.js';
 import { foodSection, syncPhotos } from './food.js';
 import { syncWhoop, handleReturn } from './whoop.js';
+import './schedule.js';
 import { projectsSection } from './projects.js';
 import { cloudEnabled, initCloud, ensureOwner, pull, push, signIn, signUp, signOut, currentUser, setRemoteChangeHandler, syncError } from './cloud.js';
 
@@ -26,6 +27,7 @@ function moreScreen() {
       <button data-action="nav.go" data-to="habitos-editar">Hábitos<small>agregar, renombrar, archivar, ordenar</small></button>
       <button data-action="nav.go" data-to="rutinas">Rutinas<small>rutinas guardadas, ciclo, descanso, otras actividades</small></button>
       <button data-action="nav.go" data-to="ejercicios">Ejercicios<small>biblioteca e historial</small></button>
+      <button data-action="nav.go" data-to="horario">Horario<small>bloques fijos de la semana: clases, gym, comidas, dormir</small></button>
       <button data-action="nav.go" data-to="tareas-archivo">Tareas completadas</button>
       <button data-action="nav.go" data-to="metas">Metas de comida<small>calorías y macros al día</small></button>
       ${cloudEnabled ? '<button data-action="nav.go" data-to="whoop">Whoop<small>sueño, recovery, calorías</small></button>' : ''}

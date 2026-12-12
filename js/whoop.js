@@ -70,6 +70,7 @@ function merge(r) {
 // Marca solo el hábito elegido si te acostaste antes de la hora límite.
 // La noche cuenta para el día en que te acostaste (si fue después de medianoche, para el día anterior).
 // Nunca quita una marca manual.
+export const bedtimeHooks = []; // fn(fechaNoche) -> 'HH:MM' | null
 function defaultHabit() {
   const h = activeHabits().find(x => /dormir/i.test(x.name));
   return h ? h.id : null;
@@ -78,8 +79,12 @@ function autoMark() {
   const st = W().settings;
   const habitId = st.habitId === null ? defaultHabit() : st.habitId;
   if (!habitId) return;
-  const [th, tm] = (st.bedtime || '23:00').split(':').map(Number);
-  const limit = (th < 12 ? th + 24 : th) * 60 + tm;
+  // Hora límite: la del bloque "Dormir" del horario si existe para esa noche, si no la de ajustes.
+  const limitFor = night => {
+    const v = bedtimeHooks.map(f => f(night)).find(Boolean) || st.bedtime || '23:00';
+    const [th, tm] = v.split(':').map(Number);
+    return (th < 12 ? th + 24 : th) * 60 + tm;
+  };
   let changed = false;
   for (const d of Object.values(W().days)) {
     if (!d.sleep || d.sleep.bedH === undefined) continue;
@@ -87,7 +92,7 @@ function autoMark() {
     const night = bh < 12 ? addDays(d.sleep.bedDate, -1) : d.sleep.bedDate;
     const mins = (bh < 12 ? bh + 24 : bh) * 60 + bm;
     const logs = state.habitLogs[night] || {};
-    const early = mins <= limit;
+    const early = mins <= limitFor(night);
     if (early && !logs[habitId]) {
       state.habitLogs[night] = { ...logs, [habitId]: 'whoop' };
       changed = true;
