@@ -59,3 +59,8 @@ Al publicar cambios, sube `VERSION` en `sw.js` para que el teléfono los descarg
 - `js/habits.js`, `js/workout.js`, `js/tasks.js` un archivo por módulo. Para agregar uno nuevo
   (fotos, finanzas…), crea `js/<modulo>.js` que registre sus colecciones, pantallas y acciones, e impórtalo en `js/app.js`.
 - `js/food.js` fotos de comida: se reducen a 1600 px, se guardan en IndexedDB (`files`) y se suben a Storage. Cada foto tiene `analyses: []` reservado para la Fase 3.
+
+## Recordatorios (avisos)
+1. SQL Editor: corre `supabase/recordatorios.sql` (tablas, permisos y revisión cada 15 min con pg_cron).
+2. Edge Functions → nueva función `recordatorios` con el código de `supabase/functions/recordatorios/index.ts`, **Verify JWT apagado**. No necesita secretos.
+3. En el iPhone abre la app desde el ícono de inicio → ⚙ → Recordatorios → Activar avisos.

@@ -16,8 +16,12 @@ import { canUseStorage, uploadFile, downloadFile, removeFile, callFunction, clou
 registerCollections({
   meals: [],
   // Metas diarias (editables en ⚙ → Metas de comida).
-  goals: { kcal: 2000, protein: 150, carbs: 200, fat: 65 }
+  goals: { kcal: 2000, protein: 150, carbs: 200, fat: 65 },
+  // Comidas frecuentes: [{ id, name, meal, resultado }] para registrar con un toque sin volver a analizar.
+  favorites: []
 });
+// Otros módulos agregan bloques a la pantalla de metas (calculadora).
+export const goalsExtras = [];
 
 export const MEALS = [['desayuno', 'Desayuno'], ['comida', 'Comida'], ['snack', 'Snack'], ['cena', 'Cena']];
 const mealLabel = m => (MEALS.find(x => x[0] === m) || [m, m])[1];
@@ -116,6 +120,7 @@ function writeSheet() {
   if (!writing) return '';
   return `<form data-submit="food.saveText" class="sheet-form">
     <h2>Escribir lo que comí${writing.date !== today() ? ` · ${esc(fmtLong(writing.date))}` : ''}</h2>
+    ${state.favorites.length ? `<p class="muted small">Frecuentes (se guardan con un toque):</p><div class="chips wrap favs">${state.favorites.map(f => `<button type="button" class="chip" data-action="fav.use" data-id="${f.id}">⭐ ${esc(f.name)}</button>`).join('')}</div>` : ''}
     <div class="chips wrap">${MEALS.map(([v, l]) => `<label class="chip"><input type="radio" name="meal" value="${v}" ${v === writing.meal ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
     <textarea name="text" rows="4" required placeholder="Qué comiste, cuánto y cómo se preparó. Ej.: 2 tacos de pastor con piña y salsa verde, tortilla de maíz, y una Coca de 355 ml"></textarea>
     <p class="muted small">Toca el micrófono del teclado para dictar.</p>
@@ -144,7 +149,7 @@ export function foodSection() {
   const n = nutrition(d);
   return `<section><h2>Comida ${n.analyzed ? `<span class="count">≈${n0(n.kcal)} / ${n0(state.goals.kcal)} kcal · ${Math.round(n.p)} g prot.</span>` : ''} ${list.length ? `<button class="link inline" data-action="nav.tab" data-to="comida">ver</button>` : ''}</h2>
     <div class="meal-slots">${slots}</div>
-    <button class="link small-link" data-action="food.write">✎ Sin foto: escribir lo que comí</button></section>`;
+    <button class="link small-link" data-action="food.write">✎ Sin foto: escribir lo que comí${state.favorites.length ? ' · ⭐ frecuentes' : ''}</button></section>`;
 }
 
 // ---------- totales de nutrición ----------
@@ -163,7 +168,7 @@ export function nutrition(date) {
   }
   return t;
 }
-const n0 = x => Math.round(x).toLocaleString('es');
+const n0 = x => Math.round(x).toLocaleString('es-MX');
 function bar(val, goal, label, unit) {
   const pct = goal ? Math.min(100, (100 * val) / goal) : 0;
   return `<div class="mbar"><div class="mlabel"><span>${label}</span><span><b>${n0(val)}</b> / ${n0(goal)} ${unit}</span></div>
@@ -222,7 +227,11 @@ function goalsScreen() {
   const f = (k, l, u) => `<label class="field">${l} (${u})<input inputmode="numeric" value="${g[k]}" data-change="food.goal" data-k="${k}"></label>`;
   return `<div class="topbar"><button class="icon" data-action="nav.back" aria-label="Volver">‹</button><h1>Metas de comida</h1></div>
     <section>${f('kcal', 'Calorías al día', 'kcal')}${f('protein', 'Proteína', 'g')}${f('carbs', 'Carbohidratos', 'g')}${f('fat', 'Grasa', 'g')}</section>
-    <p class="muted small">Punto de partida para bajar grasa sin perder músculo: unas 500 kcal menos de lo que quemas y ~1.8 g de proteína por kg. Ajústalas con tus datos de Whoop o con tu nutriólogo.</p>`;
+    ${goalsExtras.map(f => f()).join('')}
+    ${state.favorites.length ? `<section><h2>Comidas frecuentes</h2>${state.favorites.map(f => `<div class="edit-row">
+      <input class="grow" value="${esc(f.name)}" data-change="fav.rename" data-id="${f.id}" aria-label="Nombre">
+      <span class="muted small">${Math.round(mid(f.resultado.calorias))} kcal</span>
+      <button class="icon small" data-action="fav.remove" data-id="${f.id}" aria-label="Quitar">✕</button></div>`).join('')}</section>` : ''}`;
 }
 
 // Filas de nutrición en Resumen (semana).
@@ -366,6 +375,7 @@ function analysisHTML(m) {
       <p class="muted small">Confianza ${esc(r.confianza)}. ${esc(r.notas)}</p>
       <p class="warn small">Es una estimación${m.file ? ' por foto' : ''}: las grasas (aceite, salsas, aderezos) suelen subestimarse.</p>
       ${err}
+      ${state.favorites.some(f => f.from === id) ? '<p class="muted small">⭐ Guardada como frecuente</p>' : `<button class="block" data-action="fav.add" data-id="${id}">⭐ Guardar como comida frecuente</button>`}
       <button class="block" data-action="food.analyze" data-id="${id}">Pedir otra opinión${list.length > 1 ? ` (${list.length} hasta ahora)` : ''}</button>
     </div>`;
   }
@@ -411,6 +421,41 @@ registerActions({
       closeSheet();
       toast('Foto guardada');
     }
+  },
+  'fav.add': d => {
+    const m = state.meals.find(x => x.id === d.id);
+    const a = m && m.analyses[m.analyses.length - 1];
+    if (!a) return;
+    const def = (m.text || a.resultado.descripcion || mealLabel(m.meal)).slice(0, 40);
+    const name = prompt('Nombre de la comida frecuente', def);
+    if (!name || !name.trim()) return;
+    state.favorites.push({ id: uid(), name: name.trim(), meal: m.meal, from: m.id, resultado: a.resultado });
+    save('favorites');
+    rerenderSheet();
+    toast('Guardada como frecuente');
+  },
+  'fav.use': d => {
+    const f = state.favorites.find(x => x.id === d.id);
+    if (!f || !writing) return;
+    const meal = document.querySelector('#sheet input[name=meal]:checked')?.value || writing.meal;
+    state.meals.push({
+      id: uid(), date: writing.date, meal, note: '', text: f.name, file: null, uploaded: true, fav: f.id,
+      createdAt: new Date().toISOString(), analyses: [{ at: new Date().toISOString(), descripcion: f.name, preguntas: [], respuestas: [], resultado: f.resultado }]
+    });
+    writing = null;
+    save('meals');
+    closeSheet();
+    toast(`${f.name} registrada`);
+    refresh();
+  },
+  'fav.rename': (d, el) => {
+    const f = state.favorites.find(x => x.id === d.id);
+    if (f && el.value.trim()) { f.name = el.value.trim(); save('favorites'); }
+  },
+  'fav.remove': d => {
+    state.favorites = state.favorites.filter(x => x.id !== d.id);
+    save('favorites');
+    refresh();
   },
   'food.write': d => {
     writing = { meal: d.meal || guessMeal(), date: d.date || today() };

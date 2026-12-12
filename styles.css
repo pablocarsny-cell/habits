@@ -318,3 +318,19 @@ b.low { color: var(--warn); }
 .dotk { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; }
 .sug { padding: 10px 12px; margin-bottom: 8px; }
 .sug p { margin: 0 0 8px; }
+.chart.trend { background: var(--card); border-radius: 12px; }
+.chart polyline.s-in, .chart circle.s-in, .legend .s-in { stroke: #fbbf24; color: #fbbf24; }
+.chart circle.s-in { fill: #fbbf24; }
+.chart polyline.s-out, .legend .s-out { stroke: #4ade80; color: #4ade80; }
+.chart circle.s-out { fill: #4ade80; }
+.chart polyline.s-kg, .legend .s-kg { stroke: #7fb4ff; color: #7fb4ff; }
+.chart circle.s-kg { fill: #7fb4ff; }
+.chart polyline.s-exp, .legend .s-exp { stroke: #c49bff; color: #c49bff; stroke-dasharray: 5 4; }
+.chart circle.s-exp { fill: #c49bff; }
+.legend { display: flex; gap: 14px; justify-content: center; font-size: 13px; margin: 4px 0 12px; }
+.center { text-align: center; }
+.card.calc p { margin: 0 0 8px; }
+.rem { padding: 10px 12px; margin-bottom: 8px; }
+.check-line { display: flex; gap: 10px; align-items: center; font-size: 16px; }
+.check-line input { width: 22px; height: 22px; min-height: 0; }
+.favs { margin-bottom: 10px; }

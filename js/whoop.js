@@ -168,7 +168,7 @@ dayExtras.push(date => {
   const cells = [];
   if (d.recovery) cells.push(`<div class="stat ${recColor(d.recovery.score)}"><small>Recovery</small><b>${Math.round(d.recovery.score)}%</b></div>`);
   if (d.sleep) cells.push(`<div class="stat"><small>Sueño</small><b>${fmtH(d.sleep.hours)}</b>${d.sleep.perf != null ? `<small>${Math.round(d.sleep.perf)}%</small>` : ''}</div>`);
-  if (d.kcal != null) cells.push(`<div class="stat"><small>Quemadas</small><b>${Math.round(d.kcal).toLocaleString('es')}</b><small>kcal</small></div>`);
+  if (d.kcal != null) cells.push(`<div class="stat"><small>Quemadas</small><b>${Math.round(d.kcal).toLocaleString('es-MX')}</b><small>kcal</small></div>`);
   else if (d.strain != null) cells.push(`<div class="stat"><small>Strain</small><b>${d.strain.toFixed(1)}</b></div>`);
   const w = (d.workouts || []).map(x => `${esc(x.sport)} ${x.minutes} min${x.kcal != null ? ` · ${Math.round(x.kcal)} kcal` : ''}`).join(' · ');
   return `<div class="whoop-row">${cells.join('')}</div>${w ? `<p class="muted small whoop-w">Entrenos Whoop: ${w}</p>` : ''}`;
@@ -198,7 +198,7 @@ weekExtras.push(days => {
   const avg = a => a.reduce((x, y) => x + y, 0) / a.length;
   return (sl.length ? `<div class="summary-line"><span>Sueño promedio (Whoop)</span><b>${fmtH(avg(sl))}</b></div>` : '') +
     (rc.length ? `<div class="summary-line"><span>Recovery promedio</span><b>${Math.round(avg(rc))}%</b></div>` : '') +
-    (kc.length ? `<div class="summary-line"><span>Calorías quemadas por día (Whoop)</span><b>${Math.round(avg(kc)).toLocaleString('es')} kcal</b></div>` : '');
+    (kc.length ? `<div class="summary-line"><span>Calorías quemadas por día (Whoop)</span><b>${Math.round(avg(kc)).toLocaleString('es-MX')} kcal</b></div>` : '');
 });
 
 function whoopScreen() {

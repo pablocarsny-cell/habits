@@ -10,6 +10,8 @@ import { todayCard } from './workout.js';
 import { overdueSection, todayTasksSection } from './tasks.js';
 import { foodSection, syncPhotos } from './food.js';
 import { syncWhoop, handleReturn } from './whoop.js';
+import { weightLink } from './body.js';
+import './reminders.js';
 import './schedule.js';
 import { projectsSection } from './projects.js';
 import { cloudEnabled, initCloud, ensureOwner, pull, push, signIn, signUp, signOut, currentUser, setRemoteChangeHandler, syncError } from './cloud.js';
@@ -17,7 +19,7 @@ import { cloudEnabled, initCloud, ensureOwner, pull, push, signIn, signUp, signO
 function homeScreen(params) {
   const date = params.date || today();
   if (date !== today()) return habitsSection(date);
-  return overdueSection() + habitsSection(date) + foodSection() + todayCard() + todayTasksSection() + projectsSection();
+  return overdueSection() + habitsSection(date) + foodSection() + weightLink() + todayCard() + todayTasksSection() + projectsSection();
 }
 
 function moreScreen() {
@@ -29,7 +31,8 @@ function moreScreen() {
       <button data-action="nav.go" data-to="ejercicios">Ejercicios<small>biblioteca e historial</small></button>
       <button data-action="nav.go" data-to="horario">Horario<small>bloques fijos de la semana: clases, gym, comidas, dormir</small></button>
       <button data-action="nav.go" data-to="tareas-archivo">Tareas completadas</button>
-      <button data-action="nav.go" data-to="metas">Metas de comida<small>calorías y macros al día</small></button>
+      <button data-action="nav.go" data-to="metas">Metas de comida<small>calcularlas con tu peso y Whoop, comidas frecuentes</small></button>
+      ${cloudEnabled ? '<button data-action="nav.go" data-to="recordatorios">Recordatorios<small>aviso si no has registrado comida o hábitos</small></button>' : ''}
       ${cloudEnabled ? '<button data-action="nav.go" data-to="whoop">Whoop<small>sueño, recovery, calorías</small></button>' : ''}
     </section>
     <section><h2>Respaldo</h2>
@@ -73,7 +76,9 @@ function csvExports() {
   for (const t of state.tasks) tasks.push([t.title, t.due || '', t.progress.map(p => p.date + (p.done ? ' ✓' : '')).join(' | '), t.note, t.completedDay || '']);
   const proj = [['proyecto', 'fecha', 'minutos']];
   for (const pr of state.projects) for (const x of pr.log) proj.push([pr.name, x.date, x.min]);
-  return { habitos: habits, series: sets, tareas: tasks, proyectos: proj };
+  const peso = [['fecha', 'kg']];
+  for (const w of state.weights.slice().sort((a, b) => a.date.localeCompare(b.date))) peso.push([w.date, w.kg]);
+  return { habitos: habits, series: sets, tareas: tasks, proyectos: proj, peso };
 }
 
 function authError(err) {

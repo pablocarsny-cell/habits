@@ -174,6 +174,17 @@ export async function callFunction(name, body) {
   return data;
 }
 
+// ---------- avisos (Web Push) ----------
+export async function savePushSub(sub, tz) {
+  if (!client || !user) throw new Error('Inicia sesión primero.');
+  const { error } = await client.from('push_subs').upsert({ user_id: user.id, endpoint: sub.endpoint, sub, tz }, { onConflict: 'endpoint' });
+  if (error) throw new Error(/push_subs/.test(error.message) ? 'Falta crear la tabla de avisos en Supabase (supabase/recordatorios.sql).' : error.message);
+}
+export async function deletePushSub(endpoint) {
+  if (!client || !user) return;
+  await client.from('push_subs').delete().eq('endpoint', endpoint);
+}
+
 export let syncStatus = 'idle';
 let lastError = '';
 export function syncError() { return syncStatus === 'error' ? lastError : ''; }
