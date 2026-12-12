@@ -58,7 +58,8 @@ const ESTIMATE_SCHEMA = {
 
 type Body = {
   paso: "preguntas" | "estimar";
-  imagen: string; // JPEG en base64, sin prefijo data:
+  imagen?: string; // JPEG en base64, sin prefijo data: (opcional si hay texto)
+  texto?: string;  // descripción escrita de la comida (cuando no hay foto)
   comida?: string;
   nota?: string;
   descripcion?: string;
@@ -80,10 +81,12 @@ async function ask(body: Body, instructions: string, schema: Record<string, unkn
     system: SYSTEM,
     messages: [{
       role: "user",
-      content: [
-        { type: "image", source: { type: "base64", media_type: "image/jpeg", data: body.imagen } },
-        { type: "text", text: instructions },
-      ],
+      content: body.imagen
+        ? [
+          { type: "image", source: { type: "base64", media_type: "image/jpeg", data: body.imagen } },
+          { type: "text", text: instructions },
+        ]
+        : [{ type: "text", text: instructions }],
     }],
   });
   if (response.stop_reason === "refusal") throw new Error("El modelo no pudo analizar esta foto.");
@@ -97,12 +100,16 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "Método no permitido" }, 405);
   try {
     const body = (await req.json()) as Body;
-    if (!body.imagen || body.imagen.length > 4_000_000) return json({ error: "Imagen faltante o demasiado grande" }, 400);
-    const ctx = `Comida del día: ${body.comida || "sin indicar"}.${body.nota ? ` Nota del usuario: "${body.nota}".` : ""}`;
+    if (!body.imagen && !body.texto) return json({ error: "Falta la foto o la descripción" }, 400);
+    if (body.imagen && body.imagen.length > 4_000_000) return json({ error: "Imagen demasiado grande" }, 400);
+    const fuente = body.imagen
+      ? "Analiza la foto adjunta."
+      : `No hay foto: el usuario describió por escrito lo que comió: "${(body.texto || "").slice(0, 2000)}".`;
+    const ctx = `${fuente}\nComida del día: ${body.comida || "sin indicar"}.${body.nota ? ` Nota del usuario: "${body.nota}".` : ""}`;
 
     if (body.paso === "preguntas") {
       const out = await ask(body, `${ctx}
-1. Indica si la foto muestra comida o bebida (es_comida).
+1. Indica si la foto o descripción es de comida o bebida (es_comida).
 2. Describe en 1-2 frases lo que ves, con porciones aproximadas.
 3. Haz entre 1 y 3 preguntas cortas cuyas respuestas cambiarían más la estimación (por ejemplo cómo se cocinó, cuánto aceite, tamaño de la porción, si se lo comió todo). Si no es comida, deja preguntas vacío.`, QUESTIONS_SCHEMA, "low");
       out.preguntas = (out.preguntas || []).slice(0, 3);
@@ -116,7 +123,7 @@ Descripción previa: ${body.descripcion || "(ninguna)"}
 Preguntas y respuestas del usuario:
 ${qa || "(sin preguntas)"}
 
-Estima calorías y macros de TODO lo que aparece en la foto como rangos (min y max), con un nivel de confianza.
+Estima calorías y macros de TODO lo que comió (lo que aparece en la foto o en su descripción) como rangos (min y max), con un nivel de confianza.
 En notas (1-2 frases) di qué supuestos tomaste y qué podría estar subestimado, sobre todo grasas.`, ESTIMATE_SCHEMA, "medium");
       return json(out);
     }

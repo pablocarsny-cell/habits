@@ -1,5 +1,6 @@
 // Módulo Fase 2: fotos de comida.
-// meals: [{ id, date, meal, note, file, uploaded, createdAt, analyses: [] }]
+// meals: [{ id, date, meal, note, file, text, uploaded, createdAt, analyses: [] }]
+//   text: descripción escrita cuando no hay foto (file = null)
 //   meal: 'desayuno' | 'comida' | 'snack' | 'cena'
 //   file: nombre del archivo (en IndexedDB 'files' y en Supabase Storage <user_id>/<file>)
 //   analyses: [{ at, descripcion, preguntas, respuestas, resultado }]  (Fase 3, análisis con Claude)
@@ -75,7 +76,7 @@ export async function syncPhotos() {
   if (syncing || !canUseStorage()) return;
   syncing = true;
   try {
-    for (const m of state.meals.filter(x => !x.uploaded)) {
+    for (const m of state.meals.filter(x => !x.uploaded && x.file)) {
       const blob = await getFile(m.file);
       if (!blob) continue;
       await uploadFile(m.file, blob);
@@ -109,6 +110,19 @@ function captureSheet() {
   </form>`;
 }
 
+// Comida sin foto: el usuario escribe qué comió y cómo se preparó.
+let writing = null; // { meal, date }
+function writeSheet() {
+  if (!writing) return '';
+  return `<form data-submit="food.saveText" class="sheet-form">
+    <h2>Escribir lo que comí${writing.date !== today() ? ` · ${esc(fmtLong(writing.date))}` : ''}</h2>
+    <div class="chips wrap">${MEALS.map(([v, l]) => `<label class="chip"><input type="radio" name="meal" value="${v}" ${v === writing.meal ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
+    <textarea name="text" rows="4" required placeholder="Qué comiste, cuánto y cómo se preparó. Ej.: 2 tacos de pastor con piña y salsa verde, tortilla de maíz, y una Coca de 355 ml"></textarea>
+    <p class="muted small">Toca el micrófono del teclado para dictar.</p>
+    <button class="primary block">Guardar</button>
+  </form>`;
+}
+
 function guessMeal() {
   const h = new Date().getHours();
   return h < 11 ? 'desayuno' : h < 16 ? 'comida' : h < 19 ? 'snack' : 'cena';
@@ -122,14 +136,15 @@ export function foodSection() {
     const items = list.filter(x => x.meal === v);
     const last = items[items.length - 1];
     return `<label class="meal-slot ${items.length ? 'has' : ''}">
-      ${last ? `<img data-file="${esc(last.file)}" alt="">` : '<span class="cam">📷</span>'}
+      ${last && last.file ? `<img data-file="${esc(last.file)}" alt="">` : last ? '<span class="cam">✎</span>' : '<span class="cam">📷</span>'}
       <span class="ml">${l}${items.length > 1 ? ` · ${items.length}` : ''}</span>
       <input type="file" accept="image/*" capture="environment" data-change="food.picked" data-meal="${v}" hidden>
     </label>`;
   }).join('');
   const n = nutrition(d);
   return `<section><h2>Comida ${n.analyzed ? `<span class="count">≈${n0(n.kcal)} / ${n0(state.goals.kcal)} kcal · ${Math.round(n.p)} g prot.</span>` : ''} ${list.length ? `<button class="link inline" data-action="nav.tab" data-to="comida">ver</button>` : ''}</h2>
-    <div class="meal-slots">${slots}</div></section>`;
+    <div class="meal-slots">${slots}</div>
+    <button class="link small-link" data-action="food.write">✎ Sin foto: escribir lo que comí</button></section>`;
 }
 
 // ---------- totales de nutrición ----------
@@ -174,7 +189,7 @@ function summaryCard(date) {
   return `<div class="card nutri">
     <div class="kbig">${t.analyzed ? '≈' + n0(t.kcal) : '0'} <small>/ ${n0(g.kcal)} kcal</small></div>
     <div class="track big"><span style="width:${Math.min(100, (100 * t.kcal) / g.kcal)}%" class="${t.kcal > g.kcal * 1.05 ? 'over' : ''}"></span></div>
-    <p class="muted small">${t.analyzed ? `${left >= 0 ? `Te quedan ≈${n0(left)} kcal` : `Te pasaste ≈${n0(-left)} kcal`} · rango ${n0(t.kmin)}–${n0(t.kmax)}` : 'Sin comidas analizadas todavía.'}${pending ? ` · ${pending} foto${pending > 1 ? 's' : ''} sin analizar` : ''}</p>
+    <p class="muted small">${t.analyzed ? `${left >= 0 ? `Te quedan ≈${n0(left)} kcal` : `Te pasaste ≈${n0(-left)} kcal`} · rango ${n0(t.kmin)}–${n0(t.kmax)}` : 'Sin comidas analizadas todavía.'}${pending ? ` · ${pending} comida${pending > 1 ? 's' : ''} sin analizar` : ''}</p>
     ${bar(t.p, g.protein, 'Proteína', 'g')}${bar(t.c, g.carbs, 'Carbos', 'g')}${bar(t.g, g.fat, 'Grasa', 'g')}
     ${balance}
   </div>`;
@@ -187,8 +202,9 @@ function comidaScreen(params) {
   const groups = MEALS.map(([v, l]) => {
     const items = list.filter(x => x.meal === v);
     return `<section><h2>${l}</h2><div class="photo-grid">
-      ${items.map(m => `<button class="photo" data-action="food.view" data-id="${m.id}"><img data-file="${esc(m.file)}" alt="">${m.note || kcalLabel(m) ? `<span class="cap">${esc([kcalLabel(m), m.note].filter(Boolean).join(' · '))}</span>` : ''}${m.analyses && m.analyses.length ? '' : '<span class="tag">sin analizar</span>'}</button>`).join('')}
-      <label class="photo add"><span>＋</span><input type="file" accept="image/*" ${date === t ? 'capture="environment"' : ''} data-change="food.picked" data-meal="${v}" data-date="${date}" hidden></label>
+      ${items.map(m => `<button class="photo ${m.file ? '' : 'text'}" data-action="food.view" data-id="${m.id}">${m.file ? `<img data-file="${esc(m.file)}" alt="">` : `<span class="txt">${esc(m.text)}</span>`}${m.note || kcalLabel(m) ? `<span class="cap">${esc([kcalLabel(m), m.note].filter(Boolean).join(' · '))}</span>` : ''}${m.analyses && m.analyses.length ? '' : '<span class="tag">sin analizar</span>'}</button>`).join('')}
+      <label class="photo add"><span>📷</span><input type="file" accept="image/*" data-change="food.picked" data-meal="${v}" data-date="${date}" hidden></label>
+      <button class="photo add" data-action="food.write" data-meal="${v}" data-date="${date}">✎</button>
     </div></section>`;
   }).join('');
   return `
@@ -237,7 +253,7 @@ weekExtras.push(days => {
     <div class="grid-wrap"><table class="grid ntable"><thead><tr><th></th>${days.map(d => `<th class="${d === t0 ? 'today' : ''}">${DAYS_LETTER[dow(d)]}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
     ${avgIn != null ? `<div class="summary-line"><span>Consumidas por día (promedio)</span><b>${n0(avgIn)} kcal</b></div>` : ''}
     ${both.length ? `<div class="summary-line"><span>${totalDef >= 0 ? 'Déficit' : 'Superávit'} de la semana (${both.length} días)</span><b class="${totalDef >= 0 ? 'good' : 'low'}">${n0(Math.abs(totalDef))} kcal ≈ ${(Math.abs(totalDef) / 7700).toFixed(2)} kg</b></div>` : ''}
-    <p class="muted small">Estimaciones por foto (punto medio del rango). Hoy no cuenta en los totales hasta que termine.</p>`;
+    <p class="muted small">Estimaciones por foto o descripción (punto medio del rango). Hoy no cuenta en los totales hasta que termine.</p>`;
 });
 
 function viewSheet(id) {
@@ -245,9 +261,9 @@ function viewSheet(id) {
   if (!m) return '';
   return `<form data-submit="food.update" data-id="${m.id}" class="sheet-form">
     <h2>${esc(mealLabel(m.meal))} · ${esc(fmtLong(m.date))}</h2>
-    <img class="preview" data-file="${esc(m.file)}" alt="">
+    ${m.file ? `<img class="preview" data-file="${esc(m.file)}" alt="">` : ''}
     <div class="chips wrap">${MEALS.map(([v, l]) => `<label class="chip"><input type="radio" name="meal" value="${v}" ${v === m.meal ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
-    <input name="note" value="${esc(m.note)}" placeholder="Nota (opcional)" autocomplete="off">
+    ${m.file ? `<input name="note" value="${esc(m.note)}" placeholder="Nota (opcional)" autocomplete="off">` : `<textarea name="text" rows="3">${esc(m.text)}</textarea>`}
     <div class="row2">
       <button type="button" class="danger" data-action="food.delete" data-id="${m.id}">Eliminar</button>
       <button>Guardar cambios</button>
@@ -261,6 +277,7 @@ const busy = new Map();   // id -> 'preguntas' | 'estimar'
 const errors = new Map(); // id -> mensaje
 
 async function imageForAPI(m) {
+  if (!m.file) return null;
   let blob = await getFile(m.file);
   if (!blob && canUseStorage()) blob = await downloadFile(m.file);
   if (!blob) throw new Error('No encuentro la foto en este teléfono.');
@@ -286,7 +303,8 @@ async function runStep(id, paso) {
   rerenderSheet();
   try {
     const imagen = await imageForAPI(m);
-    const base = { paso, imagen, comida: mealLabel(m.meal), nota: m.note };
+    const base = { paso, comida: mealLabel(m.meal), nota: m.note };
+    if (imagen) base.imagen = imagen; else base.texto = m.text;
     if (paso === 'preguntas') {
       const r = await callFunction('analizar-comida', base);
       if (!r.es_comida) {
@@ -327,7 +345,7 @@ function analysisHTML(m) {
   const id = m.id;
   const err = errors.get(id) ? `<p class="error">${esc(errors.get(id))}</p>` : '';
   if (busy.has(id)) {
-    return `<div class="analysis"><p class="muted">${busy.get(id) === 'preguntas' ? 'Mirando la foto…' : 'Calculando rangos…'}</p></div>`;
+    return `<div class="analysis"><p class="muted">${busy.get(id) === 'preguntas' ? (m.file ? 'Mirando la foto…' : 'Leyendo tu descripción…') : 'Calculando rangos…'}</p></div>`;
   }
   if (m.draft && m.draft.preguntas.length) {
     return `<div class="analysis">
@@ -346,7 +364,7 @@ function analysisHTML(m) {
       <div class="kcal">${rng(r.calorias)} <small>kcal</small></div>
       <div class="macros"><span>Proteína<b>${rng(r.proteina_g, ' g')}</b></span><span>Carbos<b>${rng(r.carbohidratos_g, ' g')}</b></span><span>Grasa<b>${rng(r.grasa_g, ' g')}</b></span></div>
       <p class="muted small">Confianza ${esc(r.confianza)}. ${esc(r.notas)}</p>
-      <p class="warn small">Es una estimación por foto: las grasas (aceite, salsas, aderezos) suelen subestimarse.</p>
+      <p class="warn small">Es una estimación${m.file ? ' por foto' : ''}: las grasas (aceite, salsas, aderezos) suelen subestimarse.</p>
       ${err}
       <button class="block" data-action="food.analyze" data-id="${id}">Pedir otra opinión${list.length > 1 ? ` (${list.length} hasta ahora)` : ''}</button>
     </div>`;
@@ -394,6 +412,30 @@ registerActions({
       toast('Foto guardada');
     }
   },
+  'food.write': d => {
+    writing = { meal: d.meal || guessMeal(), date: d.date || today() };
+    openSheet(writeSheet);
+    setTimeout(() => document.querySelector('#sheet textarea')?.focus(), 50);
+  },
+  'food.saveText': (d, form) => {
+    const text = form.text.value.trim();
+    if (!text || !writing) return;
+    const id = uid();
+    state.meals.push({
+      id, date: writing.date, meal: form.querySelector('input[name=meal]:checked')?.value || writing.meal,
+      note: '', text, file: null, uploaded: true, createdAt: new Date().toISOString(), analyses: []
+    });
+    writing = null;
+    save('meals');
+    refresh();
+    if (cloudEnabled && navigator.onLine) {
+      openSheet(() => viewSheet(id));
+      runStep(id, 'preguntas');
+    } else {
+      closeSheet();
+      toast('Comida guardada');
+    }
+  },
   'food.gallery': d => go('comida', { date: d.date }, { replace: document.body.dataset.screen === 'comida' }),
   'food.goal': (d, el) => {
     const v = parseInt(el.value, 10);
@@ -405,7 +447,15 @@ registerActions({
   'food.update': (d, form) => {
     const m = state.meals.find(x => x.id === d.id);
     m.meal = form.querySelector('input[name=meal]:checked')?.value || m.meal;
-    m.note = form.note.value.trim();
+    if (m.file) m.note = form.note.value.trim();
+    else if (form.text.value.trim() && form.text.value.trim() !== m.text) {
+      m.text = form.text.value.trim();
+      m.analyses = [];
+      delete m.draft;
+      save('meals');
+      refresh();
+      if (cloudEnabled && navigator.onLine) { rerenderSheet(); runStep(m.id, 'preguntas'); return; }
+    }
     save('meals');
     closeSheet();
     refresh();
@@ -419,10 +469,11 @@ registerActions({
     runStep(d.id, 'estimar');
   },
   'food.delete': async d => {
-    if (!confirm('¿Eliminar esta foto?')) return;
     const m = state.meals.find(x => x.id === d.id);
+    if (!confirm(m.file ? '¿Eliminar esta foto?' : '¿Eliminar esta comida?')) return;
     state.meals = state.meals.filter(x => x.id !== d.id);
     save('meals');
+    if (!m.file) { closeSheet(); refresh(); return; }
     await deleteFile(m.file);
     if (m.uploaded) localStorage.setItem(DEL_KEY, JSON.stringify([...pendingDeletes(), m.file]));
     closeSheet();
