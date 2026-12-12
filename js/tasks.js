@@ -62,6 +62,9 @@ export function todayTasksSection() {
   return `<section><h2>Tareas de hoy</h2>${rows.map(r => rowHTML(r)).join('') || '<p class="muted">Nada para hoy. Usa + para anotar algo.</p>'}</section>`;
 }
 
+// Otros módulos (proyectos) agregan bloques al final de Tareas.
+export const tasksExtras = [];
+
 function tasksScreen() {
   const t0 = today();
   let html = overdueSection();
@@ -81,6 +84,7 @@ function tasksScreen() {
       <button class="label" data-action="tasks.edit" data-id="${t.id}">${esc(t.title)}${t.note ? `<small>${esc(t.note)}</small>` : ''}</button></div>`).join('')}</section>`;
   }
   html += `<button class="link" data-action="nav.go" data-to="tareas-archivo">Ver completadas</button>`;
+  html += tasksExtras.map(f => f()).join('');
   return html;
 }
 

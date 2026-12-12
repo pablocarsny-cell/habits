@@ -1,10 +1,10 @@
 // Service worker: guarda la app para que abra sin conexión.
 // Sube VERSION cada vez que publiques cambios para que el teléfono los descargue.
-const VERSION = 'v12';
+const VERSION = 'v13';
 const FILES = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'vendor/supabase.js',
   'js/app.js', 'js/ui.js', 'js/store.js', 'js/util.js', 'js/cloud.js', 'js/config.js',
-  'js/habits.js', 'js/workout.js', 'js/tasks.js', 'js/food.js', 'js/whoop.js',
+  'js/habits.js', 'js/workout.js', 'js/tasks.js', 'js/food.js', 'js/whoop.js', 'js/projects.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'
 ];
 

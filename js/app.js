@@ -10,12 +10,13 @@ import { todayCard } from './workout.js';
 import { overdueSection, todayTasksSection } from './tasks.js';
 import { foodSection, syncPhotos } from './food.js';
 import { syncWhoop, handleReturn } from './whoop.js';
+import { projectsSection } from './projects.js';
 import { cloudEnabled, initCloud, ensureOwner, pull, push, signIn, signUp, signOut, currentUser, setRemoteChangeHandler, syncError } from './cloud.js';
 
 function homeScreen(params) {
   const date = params.date || today();
   if (date !== today()) return habitsSection(date);
-  return overdueSection() + habitsSection(date) + foodSection() + todayCard() + todayTasksSection();
+  return overdueSection() + habitsSection(date) + foodSection() + todayCard() + todayTasksSection() + projectsSection();
 }
 
 function moreScreen() {
@@ -68,7 +69,9 @@ function csvExports() {
   for (const s of state.sets.slice().sort((a, b) => (a.date + a.at).localeCompare(b.date + b.at))) sets.push([s.date, ex[s.exerciseId] || s.exerciseId, s.n, s.weight, s.reps]);
   const tasks = [['titulo', 'fecha_limite', 'avances', 'nota', 'completada']];
   for (const t of state.tasks) tasks.push([t.title, t.due || '', t.progress.map(p => p.date + (p.done ? ' ✓' : '')).join(' | '), t.note, t.completedDay || '']);
-  return { habitos: habits, series: sets, tareas: tasks };
+  const proj = [['proyecto', 'fecha', 'minutos']];
+  for (const pr of state.projects) for (const x of pr.log) proj.push([pr.name, x.date, x.min]);
+  return { habitos: habits, series: sets, tareas: tasks, proyectos: proj };
 }
 
 function authError(err) {

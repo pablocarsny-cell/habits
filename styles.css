@@ -292,3 +292,11 @@ b.low { color: var(--warn); }
 .ex-head .arrow { font-size: 30px; min-width: 44px; min-height: 56px; background: var(--card2); }
 .ex-head .arrow:disabled { opacity: .3; }
 .streak { text-align: center; margin: 6px 0 0; font-size: 15px; }
+.proj { padding: 12px; margin-bottom: 10px; }
+.proj-name { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 0 0 8px; min-height: 0; font-size: 17px; font-weight: 600; }
+.proj-name small { display: block; color: var(--muted); font-size: 13px; font-weight: 400; margin-top: 2px; }
+.proj .track { margin-bottom: 10px; }
+.track span.met { background: var(--accent); }
+.proj .row2 button { min-height: 48px; }
+.sheet-form h2.sub { font-size: 14px; color: var(--muted); text-transform: uppercase; margin: 16px 0 6px; }
+.hname small.good { color: var(--accent); }
