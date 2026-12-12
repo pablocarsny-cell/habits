@@ -20,13 +20,13 @@ function homeScreen(params) {
 
 function moreScreen() {
   const u = currentUser();
-  return `<h1 class="screen-title">Más</h1>
+  return `<div class="topbar"><button class="icon" data-action="nav.back" aria-label="Volver">‹</button><h1>Ajustes</h1></div>
     <section class="menu">
       <button data-action="nav.go" data-to="habitos-editar">Hábitos<small>agregar, renombrar, archivar, ordenar</small></button>
       <button data-action="nav.go" data-to="rutina">Rutina<small>ejercicios por día, series, descansos</small></button>
       <button data-action="nav.go" data-to="ejercicios">Ejercicios<small>biblioteca e historial</small></button>
       <button data-action="nav.go" data-to="tareas-archivo">Tareas completadas</button>
-      <button data-action="nav.go" data-to="comidas">Fotos de comida<small>galería por día</small></button>
+      <button data-action="nav.go" data-to="metas">Metas de comida<small>calorías y macros al día</small></button>
       ${cloudEnabled ? '<button data-action="nav.go" data-to="whoop">Whoop<small>sueño, recovery, calorías</small></button>' : ''}
     </section>
     <section><h2>Respaldo</h2>
@@ -55,7 +55,7 @@ function loginScreen(params) {
 
 registerScreens({
   hoy: { render: homeScreen },
-  mas: { render: moreScreen },
+  mas: { render: moreScreen, fab: false },
   login: { render: loginScreen, fab: false }
 });
 

@@ -7,10 +7,16 @@
 
 import { state, save, registerCollections, uid, putFile, getFile, deleteFile } from './store.js';
 import { registerScreens, registerActions, refresh, go, openSheet, closeSheet, rerenderSheet, toast, onAfterRender } from './ui.js';
-import { today, addDays, fmtLong, esc } from './util.js';
+import { today, addDays, fmtLong, esc, DAYS_LETTER, dow } from './util.js';
+import { burnedOn } from './whoop.js';
+import { weekExtras } from './habits.js';
 import { canUseStorage, uploadFile, downloadFile, removeFile, callFunction, cloudEnabled } from './cloud.js';
 
-registerCollections({ meals: [] });
+registerCollections({
+  meals: [],
+  // Metas diarias (editables en ⚙ → Metas de comida).
+  goals: { kcal: 2000, protein: 150, carbs: 200, fat: 65 }
+});
 
 export const MEALS = [['desayuno', 'Desayuno'], ['comida', 'Comida'], ['snack', 'Snack'], ['cena', 'Cena']];
 const mealLabel = m => (MEALS.find(x => x[0] === m) || [m, m])[1];
@@ -121,29 +127,118 @@ export function foodSection() {
       <input type="file" accept="image/*" capture="environment" data-change="food.picked" data-meal="${v}" hidden>
     </label>`;
   }).join('');
-  return `<section><h2>Comida ${list.length ? `<button class="link inline" data-action="food.gallery" data-date="${d}">ver día</button>` : ''}</h2>
+  const n = nutrition(d);
+  return `<section><h2>Comida ${n.analyzed ? `<span class="count">≈${n0(n.kcal)} / ${n0(state.goals.kcal)} kcal · ${Math.round(n.p)} g prot.</span>` : ''} ${list.length ? `<button class="link inline" data-action="nav.tab" data-to="comida">ver</button>` : ''}</h2>
     <div class="meal-slots">${slots}</div></section>`;
 }
 
-function galleryScreen(params) {
+// ---------- totales de nutrición ----------
+// Suma el último análisis de cada foto del día. Usamos el punto medio de cada rango.
+const mid = r => (r.min + r.max) / 2;
+export function nutrition(date) {
+  const list = ofDay(date);
+  const t = { photos: list.length, analyzed: 0, kcal: 0, kmin: 0, kmax: 0, p: 0, c: 0, g: 0 };
+  for (const m of list) {
+    const a = m.analyses && m.analyses[m.analyses.length - 1];
+    if (!a) continue;
+    const r = a.resultado;
+    t.analyzed++;
+    t.kcal += mid(r.calorias); t.kmin += r.calorias.min; t.kmax += r.calorias.max;
+    t.p += mid(r.proteina_g); t.c += mid(r.carbohidratos_g); t.g += mid(r.grasa_g);
+  }
+  return t;
+}
+const n0 = x => Math.round(x).toLocaleString('es');
+function bar(val, goal, label, unit) {
+  const pct = goal ? Math.min(100, (100 * val) / goal) : 0;
+  return `<div class="mbar"><div class="mlabel"><span>${label}</span><span><b>${n0(val)}</b> / ${n0(goal)} ${unit}</span></div>
+    <div class="track"><span style="width:${pct}%" class="${val > goal * 1.05 ? 'over' : ''}"></span></div></div>`;
+}
+
+function summaryCard(date) {
+  const g = state.goals;
+  const t = nutrition(date);
+  const burned = burnedOn(date);
+  const isToday = date === today();
+  const left = g.kcal - t.kcal;
+  let balance = '';
+  if (burned != null && t.analyzed) {
+    const diff = burned - t.kcal;
+    balance = `<div class="balance ${diff >= 0 ? 'good' : 'low'}">
+      <span>Quemadas${isToday ? ' hasta ahora' : ''} <b>${n0(burned)}</b></span>
+      <span>${diff >= 0 ? 'Déficit' : 'Superávit'} <b>${n0(Math.abs(diff))} kcal</b></span></div>`;
+  } else if (burned != null) {
+    balance = `<div class="balance"><span>Quemadas${isToday ? ' hasta ahora' : ''} <b>${n0(burned)} kcal</b></span></div>`;
+  }
+  const pending = t.photos - t.analyzed;
+  return `<div class="card nutri">
+    <div class="kbig">${t.analyzed ? '≈' + n0(t.kcal) : '0'} <small>/ ${n0(g.kcal)} kcal</small></div>
+    <div class="track big"><span style="width:${Math.min(100, (100 * t.kcal) / g.kcal)}%" class="${t.kcal > g.kcal * 1.05 ? 'over' : ''}"></span></div>
+    <p class="muted small">${t.analyzed ? `${left >= 0 ? `Te quedan ≈${n0(left)} kcal` : `Te pasaste ≈${n0(-left)} kcal`} · rango ${n0(t.kmin)}–${n0(t.kmax)}` : 'Sin comidas analizadas todavía.'}${pending ? ` · ${pending} foto${pending > 1 ? 's' : ''} sin analizar` : ''}</p>
+    ${bar(t.p, g.protein, 'Proteína', 'g')}${bar(t.c, g.carbs, 'Carbos', 'g')}${bar(t.g, g.fat, 'Grasa', 'g')}
+    ${balance}
+  </div>`;
+}
+
+function comidaScreen(params) {
   const t = today();
   const date = params.date || t;
   const list = ofDay(date);
   const groups = MEALS.map(([v, l]) => {
     const items = list.filter(x => x.meal === v);
     return `<section><h2>${l}</h2><div class="photo-grid">
-      ${items.map(m => `<button class="photo" data-action="food.view" data-id="${m.id}"><img data-file="${esc(m.file)}" alt="">${m.note || kcalLabel(m) ? `<span class="cap">${esc([kcalLabel(m), m.note].filter(Boolean).join(' · '))}</span>` : ''}</button>`).join('')}
-      <label class="photo add"><span>＋</span><input type="file" accept="image/*" data-change="food.picked" data-meal="${v}" data-date="${date}" hidden></label>
+      ${items.map(m => `<button class="photo" data-action="food.view" data-id="${m.id}"><img data-file="${esc(m.file)}" alt="">${m.note || kcalLabel(m) ? `<span class="cap">${esc([kcalLabel(m), m.note].filter(Boolean).join(' · '))}</span>` : ''}${m.analyses && m.analyses.length ? '' : '<span class="tag">sin analizar</span>'}</button>`).join('')}
+      <label class="photo add"><span>＋</span><input type="file" accept="image/*" ${date === t ? 'capture="environment"' : ''} data-change="food.picked" data-meal="${v}" data-date="${date}" hidden></label>
     </div></section>`;
   }).join('');
   return `
     <div class="daynav">
       <button class="icon" data-action="food.gallery" data-date="${addDays(date, -1)}" aria-label="Día anterior">‹</button>
-      <div class="daynav-title">Comidas<small>${esc(fmtLong(date))}</small></div>
+      <div class="daynav-title">${date === t ? 'Comida de hoy' : 'Comida'}<small>${esc(fmtLong(date))}</small></div>
       <button class="icon" data-action="food.gallery" data-date="${addDays(date, 1)}" ${date >= t ? 'disabled' : ''} aria-label="Día siguiente">›</button>
     </div>
+    ${summaryCard(date)}
     ${groups}`;
 }
+
+function goalsScreen() {
+  const g = state.goals;
+  const f = (k, l, u) => `<label class="field">${l} (${u})<input inputmode="numeric" value="${g[k]}" data-change="food.goal" data-k="${k}"></label>`;
+  return `<div class="topbar"><button class="icon" data-action="nav.back" aria-label="Volver">‹</button><h1>Metas de comida</h1></div>
+    <section>${f('kcal', 'Calorías al día', 'kcal')}${f('protein', 'Proteína', 'g')}${f('carbs', 'Carbohidratos', 'g')}${f('fat', 'Grasa', 'g')}</section>
+    <p class="muted small">Punto de partida para bajar grasa sin perder músculo: unas 500 kcal menos de lo que quemas y ~1.8 g de proteína por kg. Ajústalas con tus datos de Whoop o con tu nutriólogo.</p>`;
+}
+
+// Filas de nutrición en Resumen (semana).
+weekExtras.push(days => {
+  const t0 = today();
+  const cols = days.map(d => {
+    const n = nutrition(d);
+    const b = burnedOn(d);
+    return { d, n, b, has: n.analyzed > 0, future: d > t0, partial: d === t0 };
+  });
+  if (!cols.some(c => c.has || c.b != null)) return '';
+  const cell = (c, v, cls = '') => `<td class="ncell ${cls} ${c.partial ? 'partial' : ''}">${c.future || v == null ? '' : v}</td>`;
+  const k = v => (v >= 1000 ? (v / 1000).toFixed(1) + 'k' : String(Math.round(v)));
+  const row = (label, fn) => `<tr><th class="hname">${label}</th>${cols.map(fn).join('')}</tr>`;
+  const rows = [
+    row('Consumidas', c => cell(c, c.has ? k(c.n.kcal) : null)),
+    row('Quemadas', c => cell(c, c.b != null ? k(c.b) : null)),
+    row('Déficit', c => { if (!c.has || c.b == null) return cell(c, null); const x = c.b - c.n.kcal; return cell(c, (x >= 0 ? '' : '+') + k(Math.abs(x)), x >= 0 ? 'good' : 'low'); }),
+    row('Proteína g', c => cell(c, c.has ? Math.round(c.n.p) : null, c.has && c.n.p >= state.goals.protein ? 'good' : '')),
+    row('Carbos g', c => cell(c, c.has ? Math.round(c.n.c) : null)),
+    row('Grasa g', c => cell(c, c.has ? Math.round(c.n.g) : null))
+  ].join('');
+  const full = cols.filter(c => c.has && !c.partial && !c.future);
+  const both = full.filter(c => c.b != null);
+  const totalDef = both.reduce((a, c) => a + (c.b - c.n.kcal), 0);
+  const avgIn = full.length ? full.reduce((a, c) => a + c.n.kcal, 0) / full.length : null;
+  return `<h2>Nutrición</h2>
+    <div class="grid-wrap"><table class="grid ntable"><thead><tr><th></th>${days.map(d => `<th class="${d === t0 ? 'today' : ''}">${DAYS_LETTER[dow(d)]}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
+    ${avgIn != null ? `<div class="summary-line"><span>Consumidas por día (promedio)</span><b>${n0(avgIn)} kcal</b></div>` : ''}
+    ${both.length ? `<div class="summary-line"><span>${totalDef >= 0 ? 'Déficit' : 'Superávit'} de la semana (${both.length} días)</span><b class="${totalDef >= 0 ? 'good' : 'low'}">${n0(Math.abs(totalDef))} kcal ≈ ${(Math.abs(totalDef) / 7700).toFixed(2)} kg</b></div>` : ''}
+    <p class="muted small">Estimaciones por foto (punto medio del rango). Hoy no cuenta en los totales hasta que termine.</p>`;
+});
 
 function viewSheet(id) {
   const m = state.meals.find(x => x.id === id);
@@ -260,7 +355,7 @@ function analysisHTML(m) {
   return `<div class="analysis">${err}<button class="block" data-action="food.analyze" data-id="${id}">Analizar con Claude</button></div>`;
 }
 
-registerScreens({ comidas: { tab: 'hoy', render: galleryScreen } });
+registerScreens({ comida: { render: comidaScreen }, comidas: { tab: 'comida', render: comidaScreen }, metas: { tab: 'mas', render: goalsScreen } });
 
 registerActions({
   'food.picked': async (d, el) => {
@@ -299,7 +394,13 @@ registerActions({
       toast('Foto guardada');
     }
   },
-  'food.gallery': d => go('comidas', { date: d.date }, { replace: document.body.dataset.screen === 'comidas' }),
+  'food.gallery': d => go('comida', { date: d.date }, { replace: document.body.dataset.screen === 'comida' }),
+  'food.goal': (d, el) => {
+    const v = parseInt(el.value, 10);
+    if (isNaN(v) || v <= 0) { el.value = state.goals[d.k]; return; }
+    state.goals[d.k] = v;
+    save('goals');
+  },
   'food.view': d => { openSheet(() => viewSheet(d.id)); fillImages(); },
   'food.update': (d, form) => {
     const m = state.meals.find(x => x.id === d.id);

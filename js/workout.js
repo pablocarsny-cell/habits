@@ -11,6 +11,9 @@ import { weekExtras } from './habits.js';
 
 const WEIGHT_STEP = 5;
 
+// Otros módulos (Whoop) pueden mostrar algo arriba de la pantalla Entreno.
+export const headerExtras = [];
+
 const LIBRARY = [
   'Press banca con barra', 'Press inclinado con mancuernas', 'Press militar con mancuernas', 'Elevaciones laterales',
   'Cruce de poleas', 'Extensión de tríceps en polea', 'Jalón al pecho', 'Remo con barra', 'Remo sentado en polea',
@@ -119,7 +122,7 @@ function workoutScreen() {
   const st = steps(plan);
   const sess = sessionFor(ws.date, ws.day);
   const chips = [1, 2, 3, 4, 5, 6, 0].map(d => `<button class="chip ${d === ws.day ? 'on' : ''}" data-action="wk.day" data-day="${d}">${DAYS_LETTER[d]}</button>`).join('');
-  const header = `<div class="chips center">${chips}</div><p class="eyebrow">${esc(DAYS_LONG[ws.day])} · ${esc(plan.name)}</p>`;
+  const header = `${headerExtras.map(f => f()).join('')}<div class="chips center">${chips}</div><p class="eyebrow">${esc(DAYS_LONG[ws.day])} · ${esc(plan.name)}</p>`;
 
   if (!plan.items.length) {
     return `${header}<div class="empty"><h1>Hoy toca descanso</h1><p class="muted">Si quieres entrenar otro día de la rutina, elígelo arriba.</p></div>`;

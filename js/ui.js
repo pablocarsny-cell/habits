@@ -39,6 +39,8 @@ export function render() {
   });
   document.getElementById('fab').hidden = s.fab === false;
   document.body.dataset.screen = route.screen;
+  // ⚙ solo en las pestañas principales.
+  document.getElementById('gear').hidden = !['hoy', 'comida', 'entrenar', 'tareas', 'semana'].includes(route.screen);
   afterRender.forEach(f => f());
   return y;
 }

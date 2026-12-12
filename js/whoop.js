@@ -9,9 +9,10 @@
 
 import { state, save, registerCollections } from './store.js';
 import { registerScreens, registerActions, refresh, toast } from './ui.js';
-import { addDays, esc, fmtShort } from './util.js';
+import { addDays, esc, fmtShort, today } from './util.js';
 import { callFunction, cloudEnabled, currentUser } from './cloud.js';
 import { dayExtras, weekExtras, activeHabits } from './habits.js';
+import { headerExtras } from './workout.js';
 
 registerCollections({ whoop: { connected: false, lastSync: null, settings: { habitId: null, bedtime: '23:00' }, days: {} } });
 
@@ -144,6 +145,13 @@ export function handleReturn() {
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncWhoop(); });
 
+// Calorías quemadas (gasto total del día según WHOOP), o null si no hay dato.
+export function burnedOn(date) {
+  if (!W().connected) return null;
+  const d = W().days[date];
+  return d && d.kcal != null ? d.kcal : null;
+}
+
 // ---------- vistas ----------
 const recColor = s => s >= 67 ? 'good' : s >= 34 ? 'mid' : 'low';
 const fmtH = h => `${Math.floor(h)} h ${String(Math.round((h % 1) * 60)).padStart(2, '0')}`;
@@ -159,6 +167,21 @@ dayExtras.push(date => {
   else if (d.strain != null) cells.push(`<div class="stat"><small>Strain</small><b>${d.strain.toFixed(1)}</b></div>`);
   const w = (d.workouts || []).map(x => `${esc(x.sport)} ${x.minutes} min${x.kcal != null ? ` · ${Math.round(x.kcal)} kcal` : ''}`).join(' · ');
   return `<div class="whoop-row">${cells.join('')}</div>${w ? `<p class="muted small whoop-w">Entrenos Whoop: ${w}</p>` : ''}`;
+});
+
+headerExtras.push(() => {
+  if (!W().connected) return '';
+  const d = W().days[today()];
+  if (!d) return '';
+  const w = (d.workouts || []);
+  return `<div class="card whoop-ent">
+    <div class="whoop-row">
+      ${d.kcal != null ? `<div class="stat"><small>Quemadas hoy</small><b>${Math.round(d.kcal)}</b><small>kcal</small></div>` : ''}
+      ${d.strain != null ? `<div class="stat"><small>Strain</small><b>${d.strain.toFixed(1)}</b></div>` : ''}
+      ${d.recovery ? `<div class="stat ${recColor(d.recovery.score)}"><small>Recovery</small><b>${Math.round(d.recovery.score)}%</b></div>` : ''}
+    </div>
+    ${w.length ? `<p class="muted small whoop-w">${w.map(x => `${esc(x.sport)} · ${x.minutes} min${x.kcal != null ? ` · ${Math.round(x.kcal)} kcal` : ''}`).join('<br>')}</p>` : ''}
+  </div>`;
 });
 
 weekExtras.push(days => {

@@ -235,3 +235,37 @@ button.link.inline { min-height: 0; padding: 0 0 0 8px; font-size: 13px; text-tr
 .stat.mid b { color: #facc15; }
 .stat.low b { color: var(--danger); }
 .whoop-w { margin: 6px 0 0; }
+
+/* Ajustes arriba */
+.gear { position: absolute; top: calc(env(safe-area-inset-top) + 6px); right: 8px; z-index: 5; min-width: 44px; min-height: 44px; padding: 0; font-size: 22px; background: transparent; border: 0; color: var(--muted); }
+.gear[hidden] { display: none; }
+main { padding-top: 48px; }
+body[data-screen=login] main { padding-top: 12px; }
+
+/* Comida: resumen del día */
+.nutri .kbig { font-size: 34px; font-weight: 800; }
+.nutri .kbig small { font-size: 16px; color: var(--muted); font-weight: 400; }
+.track { height: 8px; background: var(--card2); border-radius: 99px; overflow: hidden; margin: 4px 0; }
+.track.big { height: 12px; }
+.track span { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
+.track span.over { background: var(--warn); }
+.mbar { margin-top: 10px; }
+.mlabel { display: flex; justify-content: space-between; font-size: 14px; color: var(--muted); }
+.mlabel b { color: var(--text); }
+.balance { display: flex; justify-content: space-between; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+.balance b { display: block; font-size: 18px; color: var(--text); }
+.balance.good span:last-child b { color: var(--accent); }
+.balance.low span:last-child b { color: var(--warn); }
+.photo .tag { position: absolute; top: 4px; left: 4px; font-size: 10px; background: rgba(0,0,0,.7); padding: 2px 5px; border-radius: 6px; color: var(--warn); }
+.ntable .ncell { font-size: 12px; text-align: center; background: var(--card); border-radius: 6px; padding: 6px 0; min-width: 34px; }
+.ntable .ncell.good { color: var(--accent); }
+.ntable .ncell.low { color: var(--warn); }
+.ntable .ncell.partial { opacity: .55; }
+b.good { color: var(--accent); }
+b.low { color: var(--warn); }
+.whoop-ent { padding: 10px; margin-top: 0; }
+.whoop-ent .whoop-row { margin: 0; }
+.grid { border-spacing: 3px; }
+.grid .hname { min-width: 78px; max-width: 104px; font-size: 13px; }
+.cell { min-width: 28px; }
+.ntable .ncell { min-width: 28px; font-size: 11px; }

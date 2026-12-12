@@ -81,7 +81,7 @@ function weekScreen(params) {
   return `
     <div class="daynav">
       <button class="icon" data-action="habits.week" data-start="${addDays(start, -7)}" aria-label="Semana anterior">‹</button>
-      <div class="daynav-title">Semana<small>${esc(fmtShort(days[0]))} – ${esc(fmtShort(days[6]))}</small></div>
+      <div class="daynav-title">Resumen<small>${esc(fmtShort(days[0]))} – ${esc(fmtShort(days[6]))}</small></div>
       <button class="icon" data-action="habits.week" data-start="${addDays(start, 7)}" ${addDays(start, 7) > t ? 'disabled' : ''} aria-label="Semana siguiente">›</button>
     </div>
     <div class="grid-wrap"><table class="grid"><thead><tr><th></th>${head}</tr></thead><tbody>${rows}</tbody></table></div>
