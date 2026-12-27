@@ -31,6 +31,15 @@ function local(iso, offset) {
 }
 const dayOf = (days, k) => days[k] || (days[k] = {});
 
+// El ciclo de WHOOP empieza al dormirse y cuenta para el día en que despiertas:
+// si empezó de noche (18:00 o después) es del día siguiente; si no, de ese mismo día.
+// No depende del sueño porque un ciclo recién empezado puede llegar sin él.
+const NIGHT_H = 18;
+function cycleDay(c) {
+  const t = local(c.start, c.timezone_offset);
+  return t.hh >= NIGHT_H ? addDays(t.date, 1) : t.date;
+}
+
 function merge(r) {
   const days = W().days;
   const touched = new Set();
@@ -47,7 +56,7 @@ function merge(r) {
     touched.add(wake.date);
   }
   for (const c of r.cycles) {
-    const k = local(c.start, c.timezone_offset).date;
+    const k = cycleDay(c);
     if (c.score) {
       const d = dayOf(days, k);
       d.strain = c.score.strain;
